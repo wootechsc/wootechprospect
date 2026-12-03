@@ -9,6 +9,7 @@ on:
 
 permissions:
   contents: read
+  packages: write
 
 jobs:
   imagem:
@@ -56,6 +57,25 @@ jobs:
       - name: Logs (se algo falhar)
         if: failure()
         run: docker logs zapflow || true
+
+  publicar:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [imagem]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/wootechprospect:latest
+            ghcr.io/${{ github.repository_owner }}/wootechprospect:${{ github.sha }}
 
   node-antigo:
     runs-on: ubuntu-latest
