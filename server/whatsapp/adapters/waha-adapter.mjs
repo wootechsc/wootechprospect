@@ -71,9 +71,9 @@ export class WahaProviderAdapter {
 
   async createInstance(instance, creds = {}) {
     const base = this._baseUrl(creds);
-    const sessionName = instance.external_session_id || buildWahaSessionName(instance.tenant_id, instance.id);
-    const body = {
-      name: sessionName,
+    let sessionName = instance.external_session_id || buildWahaSessionName(instance.tenant_id, instance.id);
+    const buildBody = (name) => ({
+      name,
       start: true,
       config: {
         metadata: {
@@ -90,18 +90,39 @@ export class WahaProviderAdapter {
             ]
           : [],
       },
-    };
-    const resp = await this._request(
+    });
+    let resp = await this._request(
       `${base}/api/sessions`,
       {
         method: 'POST',
         headers: this._headers(creds),
-        body: JSON.stringify(body),
+        body: JSON.stringify(buildBody(sessionName)),
         signal: AbortSignal.timeout(12000),
       },
       creds
     );
-    const json = await resp.json().catch(() => ({}));
+    let json = await resp.json().catch(() => ({}));
+    // WAHA Core (edição gratuita) só aceita a sessão 'default'
+    const errText = String(json?.message || json?.error || '');
+    if (
+      !resp.ok &&
+      resp.status !== 409 &&
+      sessionName !== 'default' &&
+      (resp.status === 422 || /only.*default|core/i.test(errText))
+    ) {
+      sessionName = 'default';
+      resp = await this._request(
+        `${base}/api/sessions`,
+        {
+          method: 'POST',
+          headers: this._headers(creds),
+          body: JSON.stringify(buildBody('default')),
+          signal: AbortSignal.timeout(12000),
+        },
+        creds
+      );
+      json = await resp.json().catch(() => ({}));
+    }
     if (!resp.ok && resp.status !== 409) {
       throw Object.assign(new Error(json?.message || `Servidor WAHA retornou HTTP ${resp.status} ao criar sessão.`), {
         statusCode: resp.status === 401 || resp.status === 403 ? 401 : 502,
@@ -116,9 +137,10 @@ export class WahaProviderAdapter {
 
   async startInstance(instance, creds = {}) {
     // Ensure session exists on WAHA server (idempotent, 409 means already created)
-    await this.createInstance(instance, creds);
+    const created = await this.createInstance(instance, creds);
     const base = this._baseUrl(creds);
-    const session = instance.external_session_id || buildWahaSessionName(instance.tenant_id, instance.id);
+    const session = created?.externalSessionId || instance.external_session_id || buildWahaSessionName(instance.tenant_id, instance.id);
+    const effectiveInst = { ...instance, external_session_id: session };
     const resp = await this._request(
       `${base}/api/sessions/${encodeURIComponent(session)}/start`,
       {
@@ -135,11 +157,27 @@ export class WahaProviderAdapter {
       });
     }
     let qrDataUrl = null;
-    try {
-      const qrOut = await this.getQRCode(instance, creds);
-      qrDataUrl = qrOut?.qrDataUrl || null;
-    } catch {}
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      try {
+        const qrOut = await this.getQRCode(effectiveInst, creds);
+        if (qrOut?.qrDataUrl) {
+          qrDataUrl = qrOut.qrDataUrl;
+          break;
+        }
+        const st = await this.getStatus(effectiveInst, creds);
+        if (st?.status === 'CONNECTED') {
+          return {
+            externalSessionId: session,
+            status: 'CONNECTED',
+            rawStatus: st.rawStatus || 'WORKING',
+            qrDataUrl: null,
+          };
+        }
+      } catch {}
+      await new Promise((r) => setTimeout(r, 900));
+    }
     return {
+      externalSessionId: session,
       status: qrDataUrl ? 'QR_REQUIRED' : mapRawStateToNormalized(json?.status || 'starting'),
       rawStatus: json?.status || 'STARTING',
       qrDataUrl,
@@ -190,11 +228,31 @@ export class WahaProviderAdapter {
       headers: this._headers(creds),
       signal: AbortSignal.timeout(12000),
     });
-    const json = await resp.json().catch(() => ({}));
-    if (!resp.ok) return { qr: null, qrDataUrl: null, status: 'INITIALIZING' };
-    const rawQr = json?.value || json?.qr || null;
-    const qrDataUrl = rawQr ? await QRCode.toDataURL(rawQr, { width: 280, margin: 1 }) : null;
-    return { qr: rawQr, qrDataUrl, status: qrDataUrl ? 'QR_REQUIRED' : 'INITIALIZING' };
+    if (resp.ok) {
+      const ct = resp.headers.get('content-type') || '';
+      if (ct.includes('image/')) {
+        const buf = Buffer.from(await resp.arrayBuffer());
+        return { qr: null, qrDataUrl: `data:${ct.split(';')[0]};base64,${buf.toString('base64')}`, status: 'QR_REQUIRED' };
+      }
+      const json = await resp.json().catch(() => ({}));
+      const rawQr = json?.value || json?.qr || null;
+      if (rawQr) {
+        const qrDataUrl = await QRCode.toDataURL(rawQr, { width: 280, margin: 1 });
+        return { qr: rawQr, qrDataUrl, status: 'QR_REQUIRED' };
+      }
+    }
+    // Fallback para imagem PNG direta (/api/{session}/auth/qr?format=image)
+    const imgResp = await this.fetch(`${base}/api/${encodeURIComponent(session)}/auth/qr?format=image`, {
+      method: 'GET',
+      headers: this._headers(creds),
+      signal: AbortSignal.timeout(12000),
+    });
+    if (imgResp.ok && (imgResp.headers.get('content-type') || '').includes('image/')) {
+      const buf = Buffer.from(await imgResp.arrayBuffer());
+      const mime = imgResp.headers.get('content-type').split(';')[0];
+      return { qr: null, qrDataUrl: `data:${mime};base64,${buf.toString('base64')}`, status: 'QR_REQUIRED' };
+    }
+    return { qr: null, qrDataUrl: null, status: 'INITIALIZING' };
   }
 
   async getStatus(instance, creds = {}) {

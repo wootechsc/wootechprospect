@@ -95,6 +95,28 @@ export class WhatsAppProviderManager {
       zapi: customAdapters.zapi || new ZapiProviderAdapter(),
       uazapi: customAdapters.uazapi || new UazapiProviderAdapter(),
     };
+    this._ensureEnvWahaNode();
+  }
+
+  _ensureEnvWahaNode() {
+    if (process.env.NODE_ENV === 'test') return;
+    const envUrl = String(process.env.WAHA_BASE_URL || '').trim().replace(/\/+$/, '');
+    if (!envUrl) return;
+    const envKey = String(process.env.WAHA_API_KEY || '').trim();
+    const envEdition = String(process.env.WAHA_EDITION || 'core').trim();
+    const now = new Date().toISOString();
+    const credsEnc = envKey ? encryptJsonSecret({ apiKey: envKey, baseUrl: envUrl }) : null;
+    const existing = db.prepare("SELECT id FROM whatsapp_provider_nodes WHERE id = 'node_waha_stack'").get();
+    if (!existing) {
+      db.prepare(
+        `INSERT INTO whatsapp_provider_nodes (id, provider, name, base_url, credentials_enc, edition, engine, region, max_sessions, active_sessions, priority, status, last_heartbeat_at, created_at)
+         VALUES ('node_waha_stack', 'waha', 'WAHA da Stack (Integrado)', ?, ?, ?, 'WEBJS', 'stack', 50, 0, 10, 'online', ?, ?)`
+      ).run(envUrl, credsEnc, envEdition, now, now);
+    } else {
+      db.prepare(
+        `UPDATE whatsapp_provider_nodes SET base_url = ?, credentials_enc = COALESCE(?, credentials_enc), status = 'online', last_heartbeat_at = ? WHERE id = 'node_waha_stack'`
+      ).run(envUrl, credsEnc, now);
+    }
   }
 
   getAdapter(provider) {
@@ -638,11 +660,12 @@ export class WhatsAppProviderManager {
         result = { status: 'CONNECTED', rawStatus: 'ready' };
       }
       const nextStatus = result?.status || 'INITIALIZING';
+      const nextSession = result?.externalSessionId || row.external_session_id;
       const now = new Date().toISOString();
       db.prepare(
-        `UPDATE whatsapp_instances SET status = ?, raw_status = ?, last_error = ?, last_connected_at = CASE WHEN ? = 'CONNECTED' THEN ? ELSE last_connected_at END, updated_at = ?
+        `UPDATE whatsapp_instances SET status = ?, raw_status = ?, external_session_id = ?, last_error = ?, last_connected_at = CASE WHEN ? = 'CONNECTED' THEN ? ELSE last_connected_at END, updated_at = ?
          WHERE id = ? AND tenant_id = ?`
-      ).run(nextStatus, result?.rawStatus || nextStatus, result?.lastError || null, nextStatus, now, now, instanceId, tenantId);
+      ).run(nextStatus, result?.rawStatus || nextStatus, nextSession, result?.lastError || null, nextStatus, now, now, instanceId, tenantId);
       this._logConnection(tenantId, instanceId, row.provider, 'instance.connect', nextStatus, result?.lastError || null);
       return { ...this.getInstanceForTenant(tenantId, instanceId), qrDataUrl: result?.qrDataUrl || null };
     } catch (err) {

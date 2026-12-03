@@ -425,15 +425,19 @@ export function WhatsAppInstancesHub({ openNewSignal = 0, availableAgents = [] }
       });
       const json = await resp.json().catch(() => ({}));
       if (!resp.ok) throw new Error(json?.error || `Falha ao criar instância (HTTP ${resp.status}).`);
+      const created = json.instance as InstanceItem;
       setShowNewModal(false);
       resetNewForm();
-      const created = json.instance as InstanceItem;
+      await loadAll();
+
       if (created.status === 'AWAITING_CONFIG') {
         setFeedback(`Rascunho "${created.name}" salvo com status Aguardando configuração.`);
+      } else if (created.provider === 'baileys' || created.provider === 'waha') {
+        // Já inicia a sessão e abre o QR Code automaticamente ao criar
+        await handleConnect(created, false);
       } else {
-        setFeedback(`Instância "${created.name}" (${PROVIDER_LABELS[created.provider] || created.provider}) registrada. Clique em Conectar para parear.`);
+        setFeedback(`Instância "${created.name}" (${PROVIDER_LABELS[created.provider] || created.provider}) registrada.`);
       }
-      await loadAll();
     } catch (err: any) {
       setError(err?.message || 'Erro ao criar instância.');
     } finally {
@@ -1180,9 +1184,18 @@ export function WhatsAppInstancesHub({ openNewSignal = 0, availableAgents = [] }
                 {/* Conditional Fields: WAHA */}
                 {newProvider === 'waha' && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                    {(wahaEnvConfigured || wahaServers.length > 0) && (
+                      <div className="wt-alert is-success" style={{ padding: '10px 12px' }}>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 12.5 }}>
+                          <CheckCircle2 size={15} />
+                          Servidor WAHA integrado na stack pronto para uso. Ao criar, o QR Code será gerado automaticamente.
+                        </span>
+                      </div>
+                    )}
+
                     <div className="wt-field">
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <label>Servidor WAHA cadastrado</label>
+                        <label>Servidor WAHA</label>
                         <button
                           type="button"
                           className="wt-btn-outline-orange"
@@ -1192,12 +1205,14 @@ export function WhatsAppInstancesHub({ openNewSignal = 0, availableAgents = [] }
                             setShowWahaServersModal(true);
                           }}
                         >
-                          + Cadastrar servidor WAHA
+                          + Gerenciar servidores WAHA
                         </button>
                       </div>
                       <select className="wt-input" value={newNodeId} onChange={(e) => setNewNodeId(e.target.value)}>
                         <option value="">
-                          {wahaServers.length > 0 ? 'Selecionar servidor automaticamente' : 'Nenhum servidor WAHA cadastrado'}
+                          {wahaServers.length > 0 || wahaEnvConfigured
+                            ? 'Usar servidor WAHA da stack automaticamente'
+                            : 'Nenhum servidor WAHA cadastrado'}
                         </option>
                         {wahaServers.map((s) => (
                           <option key={s.id} value={s.id}>
@@ -1330,7 +1345,11 @@ export function WhatsAppInstancesHub({ openNewSignal = 0, availableAgents = [] }
                   Cancelar
                 </button>
                 <button type="submit" className="wt-btn-primary" disabled={submitting}>
-                  {submitting ? 'Salvando...' : 'Criar instância'}
+                  {submitting
+                    ? 'Iniciando...'
+                    : newProvider === 'baileys' || newProvider === 'waha'
+                      ? 'Criar e gerar QR Code'
+                      : 'Criar instância'}
                 </button>
               </div>
             </form>

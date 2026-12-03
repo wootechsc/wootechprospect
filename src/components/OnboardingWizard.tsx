@@ -108,6 +108,10 @@ export function OnboardingWizard({ data, initialStep = 'perfil', onClose, onFini
   const saveAi = async (e: React.FormEvent) => {
     e.preventDefault();
     if (busy) return;
+    if (!aiKey.trim()) {
+      setError('Informe a chave de API do provedor selecionado ou clique em "Pular por agora".');
+      return;
+    }
     setBusy(true); setError('');
     try {
       const r = await fetch(`/api/system/connections/ia/${aiProvider}`, {
