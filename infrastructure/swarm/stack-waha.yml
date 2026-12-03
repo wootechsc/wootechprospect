@@ -1,0 +1,45 @@
+version: "3.8"
+
+# ============================================================================
+# ZapFlow SaaS 360° — OPTIONAL Complementary WAHA Stack
+# Deploy ONLY if offering WAHA in addition to native Baileys and Meta Cloud API.
+# Admin API is NEVER exposed publicly — reachable ONLY over saas_internal.
+# ============================================================================
+
+networks:
+  saas_internal:
+    external: true
+
+secrets:
+  waha_api_key:
+    external: true
+
+volumes:
+  saas_waha_sessions:
+
+services:
+  saas-waha:
+    image: devlikeapro/waha:2025.2.1
+    networks:
+      - saas_internal
+    secrets:
+      - waha_api_key
+    environment:
+      WHATSAPP_DEFAULT_ENGINE: WEBJS
+      WAHA_PRINT_QR: "false"
+    volumes:
+      - saas_waha_sessions:/app/.sessions
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/server/status || exit 1"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.labels.zapflow_waha == true
+      resources:
+        limits:
+          cpus: "1.50"
+          memory: 2048M

@@ -1,0 +1,147 @@
+version: "3.8"
+
+# ============================================================================
+# ZapFlow SaaS 360° — Docker Swarm / Portainer Core Stack
+# - Pinned image versions (NO :latest in production)
+# - Internal services (Postgres, Valkey, Baileys Workers) NEVER exposed publicly
+# - WAHA is strictly OPTIONAL (see stack-waha.yml) — Core boots without WAHA!
+# ============================================================================
+
+networks:
+  traefik_public:
+    external: true
+  saas_internal:
+    driver: overlay
+    attachable: true
+
+secrets:
+  postgres_password:
+    external: true
+  zapflow_master_key:
+    external: true
+  asaas_api_key:
+    external: true
+
+volumes:
+  saas_pg_data:
+  saas_valkey_data:
+  saas_baileys_sessions:
+  saas_media_data:
+
+services:
+  saas-api:
+    image: ghcr.io/your-org/zapflow-saas:2.0.0
+    networks:
+      - traefik_public
+      - saas_internal
+    secrets:
+      - postgres_password
+      - zapflow_master_key
+      - asaas_api_key
+    environment:
+      NODE_ENV: production
+      PORT: 4180
+      POSTGRES_HOST: saas-postgres
+      POSTGRES_DB: zapflow_saas
+      POSTGRES_USER: zapflow_app
+      REDIS_URL: redis://saas-redis:6379
+      TRUST_PROXY: "loopback, linklocal, uniquelocal"
+    volumes:
+      - saas_media_data:/app/data/media
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4180/api/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    deploy:
+      replicas: 2
+      update_config:
+        parallelism: 1
+        delay: 10s
+        order: start-first
+        failure_action: rollback
+      restart_policy:
+        condition: on-failure
+      resources:
+        limits:
+          cpus: "1.50"
+          memory: 1536M
+      labels:
+        - "traefik.enable=true"
+        - "traefik.http.routers.zapflow-api.rule=Host(`${APP_DOMAIN}`)"
+        - "traefik.http.routers.zapflow-api.entrypoints=websecure"
+        - "traefik.http.routers.zapflow-api.tls.certresolver=letsencrypt"
+        - "traefik.http.services.zapflow-api.loadbalancer.server.port=4180"
+
+  # Native Baileys dedicated worker (NEVER uses WAHA; pinned to stateful node with persistent volume)
+  saas-baileys-worker:
+    image: ghcr.io/your-org/zapflow-saas:2.0.0
+    command: ["node", "server/index.mjs"]
+    networks:
+      - saas_internal
+    secrets:
+      - postgres_password
+      - zapflow_master_key
+    environment:
+      NODE_ENV: production
+      WORKER_ROLE: baileys
+      REDIS_URL: redis://saas-redis:6379
+    volumes:
+      - saas_baileys_sessions:/app/data/baileys-sessions
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.labels.zapflow_baileys == true
+      restart_policy:
+        condition: on-failure
+      resources:
+        limits:
+          cpus: "1.00"
+          memory: 1024M
+
+  saas-postgres:
+    image: pgvector/pgvector:pg16
+    networks:
+      - saas_internal
+    secrets:
+      - postgres_password
+    environment:
+      POSTGRES_DB: zapflow_saas
+      POSTGRES_USER: zapflow_admin
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    volumes:
+      - saas_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U zapflow_admin -d zapflow_saas"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.labels.zapflow_db == true
+      resources:
+        limits:
+          cpus: "2.00"
+          memory: 4096M
+
+  saas-redis:
+    image: valkey/valkey:8.0-alpine
+    command: ["valkey-server", "--appendonly", "yes"]
+    networks:
+      - saas_internal
+    volumes:
+      - saas_valkey_data:/data
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    deploy:
+      replicas: 1
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 512M

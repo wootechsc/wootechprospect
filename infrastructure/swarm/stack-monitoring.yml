@@ -1,0 +1,37 @@
+version: "3.8"
+
+networks:
+  saas_internal:
+    external: true
+
+volumes:
+  prometheus_data:
+  grafana_data:
+
+services:
+  prometheus:
+    image: prom/prometheus:v3.2.1
+    networks:
+      - saas_internal
+    volumes:
+      - prometheus_data:/prometheus
+    deploy:
+      replicas: 1
+      resources:
+        limits:
+          memory: 512M
+
+  grafana:
+    image: grafana/grafana:11.5.2
+    networks:
+      - saas_internal
+    volumes:
+      - grafana_data:/var/lib/grafana
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    deploy:
+      replicas: 1
+      resources:
+        limits:
+          memory: 512M

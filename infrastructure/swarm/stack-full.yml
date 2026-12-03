@@ -1,0 +1,120 @@
+version: "3.8"
+
+# ============================================================================
+# ZapFlow SaaS 360° — Full Stack para Portainer / Docker Swarm
+# Sobe TODAS as APIs juntas na rede interna:
+#   - saas-api (Express + Frontend + Mega Admin + Revendas + CRM + API v1 + MCP)
+#   - saas-baileys-worker (Baileys nativo multi-instância)
+#   - saas-waha (WAHA complementar pré-conectado via WAHA_BASE_URL=http://saas-waha:3000)
+#   - saas-postgres (PostgreSQL 16 + pgvector)
+#   - saas-redis (Valkey 8 para filas BullMQ, locks e cache)
+# ============================================================================
+
+networks:
+  traefik_public:
+    external: true
+  saas_internal:
+    driver: overlay
+    attachable: true
+
+volumes:
+  saas_pg_data:
+  saas_valkey_data:
+  saas_baileys_sessions:
+  saas_waha_sessions:
+  saas_media_data:
+
+services:
+  saas-api:
+    image: ${ZAPFLOW_IMAGE:-ghcr.io/seu-usuario/zapflow-saas:2.0.0}
+    networks:
+      - traefik_public
+      - saas_internal
+    environment:
+      NODE_ENV: production
+      PORT: 4180
+      APP_URL: https://${APP_DOMAIN}
+      TRUST_PROXY: "loopback, linklocal, uniquelocal"
+      DATABASE_URL: postgres://zapflow_admin:${POSTGRES_PASSWORD}@saas-postgres:5432/zapflow_saas
+      REDIS_URL: redis://saas-redis:6379
+      ZAPFLOW_MASTER_KEY: ${ZAPFLOW_MASTER_KEY}
+      # WAHA pré-configurado automaticamente na stack (continua opcional — Baileys funciona sem ele)
+      WAHA_BASE_URL: http://saas-waha:3000
+      WAHA_API_KEY: ${WAHA_API_KEY}
+      META_GRAPH_API_VERSION: v21.0
+    volumes:
+      - saas_media_data:/app/data/media
+      - saas_baileys_sessions:/app/data/baileys-sessions
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4180/api/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+      labels:
+        - "traefik.enable=true"
+        - "traefik.http.routers.zapflow-saas.rule=Host(`${APP_DOMAIN}`)"
+        - "traefik.http.routers.zapflow-saas.entrypoints=websecure"
+        - "traefik.http.routers.zapflow-saas.tls.certresolver=letsencrypt"
+        - "traefik.http.services.zapflow-saas.loadbalancer.server.port=4180"
+
+  saas-waha:
+    image: devlikeapro/waha:2025.2.1
+    networks:
+      - saas_internal
+    environment:
+      WAHA_API_KEY: ${WAHA_API_KEY}
+      WHATSAPP_DEFAULT_ENGINE: WEBJS
+      WAHA_PRINT_QR: "false"
+      WHATSAPP_HOOK_EVENTS: "message,message.ack,session.status"
+    volumes:
+      - saas_waha_sessions:/app/.sessions
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/server/status || exit 1"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+
+  saas-postgres:
+    image: pgvector/pgvector:pg16
+    networks:
+      - saas_internal
+    environment:
+      POSTGRES_DB: zapflow_saas
+      POSTGRES_USER: zapflow_admin
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - saas_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U zapflow_admin -d zapflow_saas"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+
+  saas-redis:
+    image: valkey/valkey:8.0-alpine
+    command: ["valkey-server", "--appendonly", "yes"]
+    networks:
+      - saas_internal
+    volumes:
+      - saas_valkey_data:/data
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure

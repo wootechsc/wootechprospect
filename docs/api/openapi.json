@@ -1,0 +1,50 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "ZapFlow SaaS 360° Public & Platform API",
+    "version": "1.0.0",
+    "description": "Multi-tenant, White Label, Multiprovider WhatsApp (Baileys nativo, WAHA complementar, Meta Cloud API oficial) SaaS API."
+  },
+  "servers": [
+    { "url": "/api/v1", "description": "Public Versioned API" },
+    { "url": "/api/saas", "description": "SaaS Platform & Control Plane API" }
+  ],
+  "components": {
+    "securitySchemes": {
+      "TenantApiKey": { "type": "http", "scheme": "bearer" },
+      "SessionCookie": { "type": "apiKey", "in": "cookie", "name": "zapflow_sid" }
+    }
+  },
+  "paths": {
+    "/contacts": {
+      "get": {
+        "summary": "List tenant-isolated contacts",
+        "security": [{ "TenantApiKey": [] }],
+        "parameters": [
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "default": 50 } },
+          { "name": "offset", "in": "query", "schema": { "type": "integer", "default": 0 } }
+        ],
+        "responses": { "200": { "description": "Paginated tenant contacts" } }
+      }
+    },
+    "/whatsapp/webhooks/{instanceId}": {
+      "post": {
+        "summary": "Receive per-instance WhatsApp webhook (WAHA / Meta / Evolution / Z-API / UAZAPI)",
+        "parameters": [
+          { "name": "instanceId", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": { "200": { "description": "Normalized & deduplicated webhook receipt" } }
+      }
+    },
+    "/whatsapp/instances": {
+      "get": { "summary": "List tenant WhatsApp instances across all providers", "responses": { "200": { "description": "Instance list" } } },
+      "post": { "summary": "Create a new WhatsApp instance (baileys, waha, meta, evolution, zapi, uazapi)", "responses": { "201": { "description": "Created instance" } } }
+    },
+    "/mega/dashboard": {
+      "get": { "summary": "Mega Admin real SaaS KPIs (MRR, ARR, tenants, instances by provider)", "responses": { "200": { "description": "Dashboard snapshot" } } }
+    },
+    "/branding/resolve": {
+      "get": { "summary": "Resolve verified White Label branding by custom domain", "responses": { "200": { "description": "Verified branding or default White+Orange theme" } } }
+    }
+  }
+}
