@@ -167,10 +167,16 @@ function loadNavState(): {
   cashSubTab: CashSubTab;
 } {
   try {
+    const qpSub = new URLSearchParams(window.location.search).get('sub') as AgentsSubTab | null;
     const raw = JSON.parse(localStorage.getItem(NAV_STORAGE_KEY) || '{}');
     return {
       tab: NAV_TABS.includes(raw.tab) ? raw.tab : 'dashboard',
-      agentsSubTab: AGENTS_SUBS.includes(raw.agentsSubTab) ? raw.agentsSubTab : 'consulta',
+      agentsSubTab:
+        qpSub && AGENTS_SUBS.includes(qpSub)
+          ? qpSub
+          : AGENTS_SUBS.includes(raw.agentsSubTab)
+            ? raw.agentsSubTab
+            : 'consulta',
       connSubTab: CONN_SUBS.includes(raw.connSubTab) ? raw.connSubTab : 'wa',
       cashSubTab: CASH_SUBS.includes(raw.cashSubTab) ? raw.cashSubTab : 'visao',
     };
@@ -3308,6 +3314,43 @@ export default function App() {
                     })}
                     {!data.agents.length && <section className="agent-empty-state"><Bot size={25} /><h3>Sua equipe começa aqui</h3><p>Ative um dos 32 modelos autônomos de negócios locais ou crie o primeiro agente do zero.</p><div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}><button className="btn btn-acao" type="button" onClick={() => setAgentsSubTab('modelos')}><Sparkles size={15} /> Ver 32 modelos locais</button><button className="btn" type="button" onClick={() => setShowNewAgentForm(true)}><Plus size={15} /> Criar do zero</button></div></section>}
                   </div>
+                  <div className="agent-reference-section-title">
+                    <h3>Modelos de Negócios Locais</h3>
+                    <span>{(data.agentTemplates || []).length} disponíveis</span>
+                    <button className="agent-text-link" type="button" onClick={() => setAgentsSubTab('modelos')}>Ver todos os {(data.agentTemplates || []).length} modelos <ArrowUpRight size={14} /></button>
+                  </div>
+                  {(data.agentTemplates || []).length > 0 ? (
+                    <div className="agent-library-preview" style={{ marginBottom: 28 }}>
+                      {(data.agentTemplates || []).slice(0, 6).map((tpl, index) => {
+                        const existing = data.agents.find((a) => a.config?.templateId === tpl.id);
+                        return (
+                          <button
+                            key={tpl.id}
+                            type="button"
+                            onClick={() => (existing ? setSelectedAgentId(existing.id) : instantiateTemplate(tpl.id))}
+                          >
+                            <span className="agent-library-idx">{String(index + 1).padStart(2, '0')}</span>
+                            <span className="agent-library-body">
+                              <span className="agent-library-head">
+                                <strong>{tpl.name}</strong>
+                                <span className="agent-library-cat">{tpl.category}</span>
+                                <span className="agent-library-cat">{existing ? (existing.active ? 'Na equipe' : 'Pausado') : '1-clique Ativar'}</span>
+                              </span>
+                              <small>{tpl.tagline}</small>
+                            </span>
+                            <span className="agent-library-go" aria-hidden="true"><ArrowUpRight size={15} /></span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <section className="folha" style={{ marginBottom: 24 }}>
+                      <strong>Modelos ainda não carregados pelo servidor</strong>
+                      <p style={{ margin: '6px 0 0', fontSize: 13, color: 'var(--tinta-2)' }}>
+                        Reinicie o servidor backend (<code>npm start</code>) e atualize a página para carregar os 32 modelos autônomos e as rotas <code>/api/agent-templates</code>.
+                      </p>
+                    </section>
+                  )}
                   <div className="agent-reference-section-title"><h3>Da sua biblioteca</h3><button className="agent-text-link" type="button" onClick={() => setAgentsSubTab('skills')}>Ver todas as skills <ArrowUpRight size={14} /></button></div>
                   <div className="agent-library-preview">
                     {allAgentSkills.slice(0, 3).map((skill, index) => (
