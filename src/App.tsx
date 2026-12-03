@@ -38,6 +38,7 @@ import {
   Pencil,
   Plug,
   Plus,
+  Power,
   Printer,
   QrCode,
   Radar,
@@ -62,7 +63,13 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
-import type { AgentSkillItem, BootstrapData, ChatMessage, Contact, OrderItem } from './types';
+import type { AgentAutonomyConfig, AgentItem, AgentSkillItem, BootstrapData, ChatMessage, Contact, OrderItem } from './types';
+import {
+  AgentSandboxSimulator,
+  AgentTemplatesPanel,
+  AUTONOMY_BADGES,
+  resolveAgentAutonomy,
+} from './components/AgentTemplatesPanel';
 import { VoiceMessagePlayer } from './components/VoiceMessagePlayer';
 import { WootechLogo } from './components/WootechLogo';
 import { emitZapFlowSync, subscribeZapFlowSync } from './lib/liveSync';
@@ -127,7 +134,7 @@ import {
 } from './components/BentoWidgets';
 
 type NavTab = 'dashboard' | 'inbox' | 'kanban' | 'proposals' | 'customers' | 'tracking' | 'cash' | 'workflow' | 'agents' | 'operations' | 'catalog' | 'meetings' | 'connections' | 'pedagio' | 'saas';
-type AgentsSubTab = 'consulta' | 'mapa' | 'biblioteca' | 'conectadas' | 'agentes' | 'skills';
+type AgentsSubTab = 'consulta' | 'mapa' | 'biblioteca' | 'conectadas' | 'agentes' | 'modelos' | 'skills';
 type ConnSubTab = 'wa' | 'voice' | 'ai' | 'mcp';
 type CashSubTab = 'visao' | 'pix' | 'custos' | 'estoque' | 'previa';
 
@@ -148,7 +155,7 @@ const NAV_TABS: NavTab[] = [
   'pedagio',
   'saas',
 ];
-const AGENTS_SUBS: AgentsSubTab[] = ['consulta', 'mapa', 'biblioteca', 'conectadas', 'agentes', 'skills'];
+const AGENTS_SUBS: AgentsSubTab[] = ['consulta', 'mapa', 'biblioteca', 'conectadas', 'agentes', 'modelos', 'skills'];
 const CONN_SUBS: ConnSubTab[] = ['wa', 'voice', 'ai', 'mcp'];
 const CASH_SUBS: CashSubTab[] = ['visao', 'pix', 'custos', 'estoque', 'previa'];
 const NAV_STORAGE_KEY = 'zapflow-nav';
@@ -610,6 +617,75 @@ export default function App() {
   const showToast = (msg: string) => {
     setToast(msg);
     setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 3200);
+  };
+
+  const toggleAgentActive = async (agent: AgentItem) => {
+    const nextActive = agent.active ? 0 : 1;
+    const response = await fetch(`/api/agents/${encodeURIComponent(agent.id)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ active: Boolean(nextActive) }),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) return showToast(result.error || 'Falha ao atualizar status do agente');
+    setData((prev) =>
+      prev ? { ...prev, agents: prev.agents.map((a) => (a.id === agent.id ? { ...a, active: nextActive } : a)) } : prev
+    );
+    showToast(`${agent.name.split(' · ')[0]} ${nextActive ? 'ativado' : 'pausado'}`);
+  };
+
+  const saveAgentAutonomy = async (agent: AgentItem, key: keyof AgentAutonomyConfig, value: boolean) => {
+    const currentAutonomy = resolveAgentAutonomy(agent);
+    const nextConfig = {
+      ...(agent.config || {}),
+      autonomy: { ...currentAutonomy, [key]: value },
+    };
+    const response = await fetch(`/api/agents/${encodeURIComponent(agent.id)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ config: nextConfig }),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) return showToast(result.error || 'Falha ao salvar autonomia');
+    setData((prev) =>
+      prev ? { ...prev, agents: prev.agents.map((a) => (a.id === agent.id ? { ...a, config: nextConfig } : a)) } : prev
+    );
+    showToast('Capacidade autônoma atualizada');
+  };
+
+  const instantiateTemplate = async (templateId: string) => {
+    const response = await fetch(`/api/agent-templates/${encodeURIComponent(templateId)}/instantiate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      showToast(result.error || 'Não foi possível ativar o modelo');
+      return;
+    }
+    await loadBootstrap();
+    showToast(
+      result.alreadyExists
+        ? `${result.agent?.name?.split(' · ')[0] || 'Agente'} já está na equipe e ativo`
+        : `${result.agent?.name?.split(' · ')[0] || 'Agente'} adicionado à equipe!`
+    );
+  };
+
+  const instantiateTemplateCategory = async (categoryName: string) => {
+    const targets = (data?.agentTemplates || []).filter((t) => t.category === categoryName);
+    let added = 0;
+    for (const tpl of targets) {
+      const response = await fetch(`/api/agent-templates/${encodeURIComponent(tpl.id)}/instantiate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (response.ok && !result.alreadyExists) added += 1;
+    }
+    await loadBootstrap();
+    showToast(added ? `${added} agentes de "${categoryName}" ativados na equipe!` : `Todos os agentes de "${categoryName}" já estavam na equipe.`);
   };
 
   const saveAgentSkill = async (agentId: string, skillId: string, enabled: boolean) => {
@@ -1084,7 +1160,7 @@ export default function App() {
     const query = skillSearch.trim().toLowerCase();
     return matchesCategory && (!query || `${skill.name} ${skill.description} ${skill.category}`.toLowerCase().includes(query));
   });
-  const meta = tab === 'agents' && (agentsSubTab === 'agentes' || agentsSubTab === 'skills')
+  const meta = tab === 'agents' && (agentsSubTab === 'agentes' || agentsSubTab === 'modelos' || agentsSubTab === 'skills')
     ? { ...SCREEN_META[tab], title: 'Agentes' }
     : SCREEN_META[tab];
   const mcpSnippet = JSON.stringify(
@@ -1101,7 +1177,7 @@ export default function App() {
   );
 
   const consultaStage = tab === 'agents' && agentsSubTab === 'consulta';
-  const agentsStage = tab === 'agents' && (agentsSubTab === 'agentes' || agentsSubTab === 'skills');
+  const agentsStage = tab === 'agents' && (agentsSubTab === 'agentes' || agentsSubTab === 'modelos' || agentsSubTab === 'skills');
   const operationsStage = tab === 'operations';
 
   return (
@@ -1302,7 +1378,7 @@ export default function App() {
             </button>
 
             <button
-              className={`nav-item ${tab === 'agents' && (agentsSubTab === 'agentes' || agentsSubTab === 'skills') ? 'active' : ''}`}
+              className={`nav-item ${tab === 'agents' && (agentsSubTab === 'agentes' || agentsSubTab === 'modelos' || agentsSubTab === 'skills') ? 'active' : ''}`}
               type="button"
               title="Agentes"
               onClick={() => {
@@ -2498,15 +2574,18 @@ export default function App() {
 
           return (
             <div
-              className={agentsSubTab === 'consulta' ? 'miolo-flush' : `miolo ${agentsSubTab === 'agentes' || agentsSubTab === 'skills' ? 'agent-reference-workspace' : ''}`}
+              className={agentsSubTab === 'consulta' ? 'miolo-flush' : `miolo ${agentsSubTab === 'agentes' || agentsSubTab === 'modelos' || agentsSubTab === 'skills' ? 'agent-reference-workspace' : ''}`}
               style={{ display: 'flex', flexDirection: 'column', gap: agentsSubTab === 'consulta' ? 10 : 14 }}
             >
               <div className="toolbar-linha" style={agentsSubTab === 'consulta' ? { padding: '0 4px' } : undefined}>
-                <div className="segmentado" role="tablist" aria-label={agentsSubTab === 'agentes' || agentsSubTab === 'skills' ? 'Agentes e skills' : 'Consulta e capacidades'}>
-                  {agentsSubTab === 'agentes' || agentsSubTab === 'skills' ? (
+                <div className="segmentado" role="tablist" aria-label={agentsSubTab === 'agentes' || agentsSubTab === 'modelos' || agentsSubTab === 'skills' ? 'Agentes, modelos e skills' : 'Consulta e capacidades'}>
+                  {agentsSubTab === 'agentes' || agentsSubTab === 'modelos' || agentsSubTab === 'skills' ? (
                     <>
                       <button type="button" className={agentsSubTab === 'agentes' ? 'active' : ''} onClick={() => setAgentsSubTab('agentes')}>
                         Agentes ({data.agents.length})
+                      </button>
+                      <button type="button" className={agentsSubTab === 'modelos' ? 'active' : ''} onClick={() => setAgentsSubTab('modelos')}>
+                        Modelos Locais ({(data.agentTemplates || []).length})
                       </button>
                       <button type="button" className={agentsSubTab === 'skills' ? 'active' : ''} onClick={() => setAgentsSubTab('skills')}>
                         Skills ({allAgentSkills.length})
@@ -2552,8 +2631,18 @@ export default function App() {
                   </button>
                 )}
                 {agentsSubTab === 'agentes' && (
-                  <button className="btn btn-acao" type="button" onClick={() => { setEditingAgentId(null); setNewAgentName(''); setNewAgentRole('sdr'); setNewAgentNiche('geral'); setNewAgentPrompt(''); setShowNewAgentForm((v) => !v); }}>
-                    <Plus size={15} /> {showNewAgentForm ? 'Fechar' : 'Novo agente'}
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <button className="btn" type="button" onClick={() => setAgentsSubTab('modelos')}>
+                      <Sparkles size={15} /> Modelos Locais ({(data.agentTemplates || []).length})
+                    </button>
+                    <button className="btn btn-acao" type="button" onClick={() => { setEditingAgentId(null); setNewAgentName(''); setNewAgentRole('sdr'); setNewAgentNiche('geral'); setNewAgentPrompt(''); setShowNewAgentForm((v) => !v); }}>
+                      <Plus size={15} /> {showNewAgentForm ? 'Fechar' : 'Novo agente'}
+                    </button>
+                  </div>
+                )}
+                {agentsSubTab === 'modelos' && (
+                  <button className="btn" type="button" onClick={() => setAgentsSubTab('agentes')}>
+                    <Bot size={15} /> Ver equipe ({data.agents.length})
                   </button>
                 )}
                 {agentsSubTab === 'skills' && (
@@ -3045,6 +3134,20 @@ export default function App() {
                 </>
               )}
 
+              {agentsSubTab === 'modelos' && (
+                <AgentTemplatesPanel
+                  templates={data.agentTemplates || []}
+                  categories={data.agentTemplateCategories || []}
+                  existingAgents={data.agents}
+                  onInstantiate={instantiateTemplate}
+                  onInstantiateCategory={instantiateTemplateCategory}
+                  onOpenExistingAgent={(agentId) => {
+                    setSelectedAgentId(agentId);
+                    setAgentsSubTab('agentes');
+                  }}
+                />
+              )}
+
               {/* SUB-ABA 3: AGENTES CONFIGURADOS + FORMULÁRIO SOB DEMANDA */}
               {agentsSubTab === 'agentes' && (
                 <>
@@ -3061,6 +3164,7 @@ export default function App() {
                           <select className="select" value={newAgentRole} onChange={(e) => setNewAgentRole(e.target.value)}>
                             <option value="sdr">Atendimento / Triagem</option>
                             <option value="closer">Oferta & Proposta</option>
+                            <option value="niche">Especialista de Nicho (Local)</option>
                             <option value="marketing">Marketing & Campanhas</option>
                             <option value="followup">Follow-up</option>
                             <option value="support">Suporte / Pós-venda</option>
@@ -3101,22 +3205,76 @@ export default function App() {
                     <div className="agent-overview-primary"><strong>{data.agents.length}</strong><span>Agentes</span></div>
                     <div className="agent-overview-tile"><strong>{data.agents.filter(agent => agent.active).length}</strong><span>Ativos</span></div>
                     <div className="agent-overview-tile"><strong>{allAgentSkills.length}</strong><span>Skills</span></div>
+                    <div className="agent-overview-tile"><strong>{(data.agentTemplates || []).length}</strong><span>Modelos</span></div>
                     </div>
                   </section>
+
+                  <section className="agent-readiness-strip" aria-label="Diagnóstico de autonomia da operação">
+                    <span className={`agent-readiness-pill ${data.aiConfig?.hasKey ? 'ok' : 'warn'}`}>
+                      IA {data.aiConfig?.hasKey ? 'conectada' : 'sem chave BYOK'}
+                    </span>
+                    <span className={`agent-readiness-pill ${data.whatsapp?.status === 'connected' ? 'ok' : ''}`}>
+                      WhatsApp {data.whatsapp?.status === 'connected' ? 'online' : 'off'}
+                    </span>
+                    <span className={`agent-readiness-pill ${data.googleCalendar?.connected ? 'ok' : ''}`}>
+                      Agenda {data.googleCalendar?.connected ? 'Google Meet ativo' : 'local'}
+                    </span>
+                    <span className={`agent-readiness-pill ${data.products.length > 0 ? 'ok' : ''}`}>
+                      Catálogo ({data.products.length})
+                    </span>
+                    <span className={`agent-readiness-pill ${data.pixConfig?.key ? 'ok' : ''}`}>
+                      Pix {data.pixConfig?.key ? 'ativo' : 'não configurado'}
+                    </span>
+                    {!data.aiConfig?.hasKey && (
+                      <button
+                        className="agent-text-link"
+                        type="button"
+                        onClick={() => {
+                          setSystemGroup('ia');
+                          setSystemSubTab('provedores');
+                          setTab('connections');
+                        }}
+                      >
+                        Conectar chave de IA <ArrowUpRight size={13} />
+                      </button>
+                    )}
+                  </section>
+
                   <div className="agent-workbench">
                   <div className="agent-workbench-main">
-                  <div className="agent-reference-section-title"><h3>Fichas da equipe</h3><span>{data.agents.length.toString().padStart(2, '0')} agentes</span><span className="agent-reference-pill">WhatsApp</span></div>
+                  <div className="agent-reference-section-title">
+                    <h3>Fichas da equipe</h3>
+                    <span>{data.agents.length.toString().padStart(2, '0')} agentes</span>
+                    <button className="agent-text-link" type="button" onClick={() => setAgentsSubTab('modelos')}>
+                      Importar de {(data.agentTemplates || []).length} modelos locais <ArrowUpRight size={14} />
+                    </button>
+                  </div>
                   <div className="agent-folder-grid">
-                    {data.agents.map((agent, idx) => (
+                    {data.agents.map((agent, idx) => {
+                      const agentAutonomy = resolveAgentAutonomy(agent);
+                      const enabledCaps = AUTONOMY_BADGES.filter((b) => agentAutonomy[b.key]).slice(0, 4);
+                      return (
                       <article className="agent-folder" key={agent.id}>
                         <button className="agent-folder-open" type="button" onClick={() => setSelectedAgentId(agent.id)} aria-label={`Abrir ficha de ${agent.name}`}>
                           <span className="agent-folder-top"><span className="agent-folder-avatar">{renderAgentAvatar(agent.name, idx)}</span><span className={`agent-card-status ${agent.active ? 'is-active' : ''}`}>{agent.active ? 'Ativo' : 'Pausado'}</span><ArrowUpRight size={17} /></span>
                           <span className="agent-folder-name">{agent.name.split(' · ')[0]}</span>
-                          <span className="agent-folder-role">{agent.role} <i /> {agent.niche || 'geral'}</span>
+                          <span className="agent-folder-role">{agent.config?.subArea || agent.role} <i /> {agent.niche || 'geral'}</span>
                           <span className="agent-folder-prompt">{agent.system_prompt}</span>
+                          {enabledCaps.length > 0 && (
+                            <span className="agent-autonomy-row" style={{ marginBottom: 8 }}>
+                              {enabledCaps.map((cap) => (
+                                <span key={cap.key} className="agent-autonomy-pill" title={cap.hint}>
+                                  {cap.icon} {cap.label}
+                                </span>
+                              ))}
+                            </span>
+                          )}
                           <span className="agent-folder-footer"><span>{(agent.skills || []).length} skills vinculadas</span><span>Abrir ficha <ArrowUpRight size={14} /></span></span>
                         </button>
                         <div className="agent-folder-actions">
+                          <button className="btn" type="button" onClick={() => toggleAgentActive(agent)} title={agent.active ? 'Pausar agente' : 'Ativar agente'}>
+                            <Power size={13} /> {agent.active ? 'Pausar' : 'Ativar'}
+                          </button>
                           <button className="btn" type="button" onClick={() => { setEditingAgentId(agent.id); setNewAgentName(agent.name); setNewAgentRole(agent.role); setNewAgentNiche(agent.niche); setNewAgentPrompt(agent.system_prompt); setShowNewAgentForm(true); window.scrollTo({ top: 0, behavior: 'smooth' }); }}><Pencil size={14} /> Editar</button>
                           <button className="btn btn-perigo" type="button" onClick={async () => {
                             if (!window.confirm(`Excluir o agente “${agent.name}”? Essa ação não pode ser desfeita.`)) return;
@@ -3126,8 +3284,9 @@ export default function App() {
                           }}><Trash2 size={14} /> Excluir</button>
                         </div>
                       </article>
-                    ))}
-                    {!data.agents.length && <section className="agent-empty-state"><Bot size={25} /><h3>Sua equipe começa aqui</h3><p>Crie o primeiro agente e configure as Skills que orientam as conversas.</p><button className="btn btn-acao" type="button" onClick={() => setShowNewAgentForm(true)}><Plus size={15} /> Criar agente</button></section>}
+                      );
+                    })}
+                    {!data.agents.length && <section className="agent-empty-state"><Bot size={25} /><h3>Sua equipe começa aqui</h3><p>Ative um dos 32 modelos autônomos de negócios locais ou crie o primeiro agente do zero.</p><div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}><button className="btn btn-acao" type="button" onClick={() => setAgentsSubTab('modelos')}><Sparkles size={15} /> Ver 32 modelos locais</button><button className="btn" type="button" onClick={() => setShowNewAgentForm(true)}><Plus size={15} /> Criar do zero</button></div></section>}
                   </div>
                   <div className="agent-reference-section-title"><h3>Da sua biblioteca</h3><button className="agent-text-link" type="button" onClick={() => setAgentsSubTab('skills')}>Ver todas as skills <ArrowUpRight size={14} /></button></div>
                   <div className="agent-library-preview">
@@ -3154,33 +3313,81 @@ export default function App() {
                     <div className="agent-summary-heading"><span>Resumo da equipe</span><Bot size={19} /></div>
                     <div className="agent-summary-number"><strong>{data.agents.filter(agent => agent.active).length.toString().padStart(2, '0')}</strong><span>agentes ativos<br />na sua operação</span></div>
                     <div className="agent-summary-section"><span>Distribuição de skills</span>{data.agents.map((agent, index) => <button key={agent.id} type="button" onClick={() => setSelectedAgentId(agent.id)}>{renderAgentAvatar(agent.name, index)}<span>{agent.name.split(' · ')[0]}<small>{(agent.skills || []).length ? `${(agent.skills || []).length} habilidades vinculadas` : 'Sem skills vinculadas'}</small></span><ArrowUpRight size={14} /></button>)}</div>
-                    <div className="agent-summary-note"><span>Biblioteca</span><strong>{allAgentSkills.length} habilidades disponíveis</strong><p>Abra uma ficha para definir as instruções que cada agente usa no atendimento.</p></div>
-                    <button className="agent-summary-library" type="button" onClick={() => { setSkillSearch(''); setAgentsSubTab('skills'); }}>Explorar skills <ArrowUpRight size={17} /></button>
+                    <div className="agent-summary-note"><span>Modelos Locais</span><strong>{(data.agentTemplates || []).length} agentes autônomos prontos</strong><p>Advocacia, Saúde, Delivery, Beleza, Serviços, Imobiliária, Pet e Educação.</p></div>
+                    <button className="agent-summary-library" type="button" onClick={() => setAgentsSubTab('modelos')}>Explorar modelos <ArrowUpRight size={17} /></button>
+                    <button className="agent-summary-library" type="button" style={{ marginTop: 8, background: '#252823', color: '#f5f5f2' }} onClick={() => { setSkillSearch(''); setAgentsSubTab('skills'); }}>Explorar skills ({allAgentSkills.length}) <ArrowUpRight size={17} /></button>
                   </aside>
                   </div>
                   {selectedAgentId && (() => {
                     const agent = data.agents.find((item) => item.id === selectedAgentId);
                     if (!agent) return null;
                     const assignedSkills = agent.skills || [];
+                    const autonomy = resolveAgentAutonomy(agent);
                     return (
                       <div className="agent-detail-backdrop" onClick={() => setSelectedAgentId(null)}>
                         <aside className="agent-detail-panel" onClick={(event) => event.stopPropagation()} role="dialog" aria-modal="true" aria-label={`Ficha do agente ${agent.name}`} onKeyDown={(event) => { if (event.key === 'Escape') setSelectedAgentId(null); }}>
                           <header className="agent-detail-head">
                             <button className="agent-detail-close" type="button" autoFocus onClick={() => setSelectedAgentId(null)} aria-label="Fechar ficha"><X size={19} /></button>
                             <div className="agent-detail-avatar">{renderAgentAvatar(agent.name, data.agents.findIndex((item) => item.id === agent.id))}</div>
-                            <span className="agent-detail-overline">Perfil</span>
+                            <span className="agent-detail-overline">{agent.config?.category || 'Perfil'}</span>
                             <h2>{agent.name}</h2>
-                            <div className="agent-detail-badges"><span>{agent.role}</span><span>{agent.niche || 'geral'}</span><span className="agent-active-badge">{agent.active ? 'Ativo' : 'Pausado'}</span></div>
+                            <div className="agent-detail-badges">
+                              <span>{agent.config?.subArea || agent.role}</span>
+                              <span>{agent.niche || 'geral'}</span>
+                              <button
+                                type="button"
+                                className="agent-active-badge"
+                                style={{ border: 0, cursor: 'pointer' }}
+                                onClick={() => toggleAgentActive(agent)}
+                                title="Clique para ativar ou pausar"
+                              >
+                                {agent.active ? 'Ativo' : 'Pausado'}
+                              </button>
+                            </div>
                           </header>
                           <div className="agent-detail-scroll">
                             {skillSaveError && <div className="skill-save-error" role="alert">{skillSaveError}</div>}
-                            <div className="agent-profile-metrics"><div><span>Skills</span><strong>{assignedSkills.length}</strong><small>Vinculadas ao perfil</small></div><div><span>Especialidade</span><strong>{agent.niche || 'Geral'}</strong><small>Contexto de atendimento</small></div><div><span>Status</span><strong>{agent.active ? 'Ativo' : 'Pausado'}</strong><small>Configuração atual</small></div></div>
-                            <section className="agent-detail-section"><div className="agent-detail-section-title"><span>Resumo</span><button className="btn" type="button" onClick={() => { setEditingAgentId(agent.id); setNewAgentName(agent.name); setNewAgentRole(agent.role); setNewAgentNiche(agent.niche); setNewAgentPrompt(agent.system_prompt); setShowNewAgentForm(true); setSelectedAgentId(null); window.scrollTo({ top: 0, behavior: 'smooth' }); }}><Pencil size={14} /> Editar perfil</button></div><p className="agent-detail-prompt">{agent.system_prompt}</p></section>
+                            <div className="agent-profile-metrics"><div><span>Skills</span><strong>{assignedSkills.length}</strong><small>Vinculadas ao perfil</small></div><div><span>Especialidade</span><strong>{agent.config?.subArea || agent.niche || 'Geral'}</strong><small>Contexto de atendimento</small></div><div><span>Status</span><strong>{agent.active ? 'Ativo' : 'Pausado'}</strong><small>Atendimento automático</small></div></div>
+                            <section className="agent-detail-section"><div className="agent-detail-section-title"><span>Protocolo de atendimento</span><button className="btn" type="button" onClick={() => { setEditingAgentId(agent.id); setNewAgentName(agent.name); setNewAgentRole(agent.role); setNewAgentNiche(agent.niche); setNewAgentPrompt(agent.system_prompt); setShowNewAgentForm(true); setSelectedAgentId(null); window.scrollTo({ top: 0, behavior: 'smooth' }); }}><Pencil size={14} /> Editar perfil</button></div><p className="agent-detail-prompt">{agent.system_prompt}</p></section>
+                            <section className="agent-detail-section">
+                              <div className="agent-detail-section-title"><span>Autonomia no CRM</span><span className="agent-detail-count">{AUTONOMY_BADGES.filter((b) => autonomy[b.key]).length} ativas</span></div>
+                              <p className="agent-detail-hint">Defina quais ações este agente pode executar sozinho durante uma conversa no WhatsApp.</p>
+                              <div className="agent-detail-skills">
+                                {AUTONOMY_BADGES.map((cap) => {
+                                  const on = Boolean(autonomy[cap.key]);
+                                  return (
+                                    <label className={`agent-detail-skill ${on ? 'on' : ''}`} key={cap.key}>
+                                      <input
+                                        type="checkbox"
+                                        checked={on}
+                                        onChange={() => saveAgentAutonomy(agent, cap.key, !on)}
+                                      />
+                                      <span className="agent-detail-skill-mark">{on ? '✓' : '+'}</span>
+                                      <span><strong>{cap.label}</strong><small>{cap.hint}</small></span>
+                                    </label>
+                                  );
+                                })}
+                              </div>
+                            </section>
+                            {Array.isArray(agent.config?.triggers) && agent.config.triggers.length > 0 && (
+                              <section className="agent-detail-section">
+                                <div className="agent-detail-section-title"><span>Gatilhos de roteamento automático</span><span className="agent-detail-count">{agent.config.triggers.length} termos</span></div>
+                                <div className="agent-trigger-chips">
+                                  {agent.config.triggers.map((t) => (
+                                    <span key={t} className="selo">{t}</span>
+                                  ))}
+                                </div>
+                              </section>
+                            )}
+                            <section className="agent-detail-section">
+                              <div className="agent-detail-section-title"><span>Simulador de atendimento (Sandbox)</span></div>
+                              <AgentSandboxSimulator key={agent.id} agent={agent} />
+                            </section>
                             <section className="agent-detail-section"><div className="agent-detail-section-title"><span>Skills da ficha</span><span className="agent-detail-count">{assignedSkills.length} selecionadas</span></div><p className="agent-detail-hint">Ligue uma Skill para incluí-la nas instruções deste agente no WhatsApp.</p><div className="agent-detail-skills">{allAgentSkills.map((skill) => {
                               const assigned = assignedSkills.includes(skill.id);
                               return <label className={`agent-detail-skill ${assigned ? 'on' : ''}`} key={skill.id}><input type="checkbox" checked={assigned} disabled={savingSkillAgents.includes(agent.id)} onChange={() => saveAgentSkill(agent.id, skill.id, !assigned)} /><span className="agent-detail-skill-mark">{savingSkillAgents.includes(agent.id) ? '…' : assigned ? '✓' : '+'}</span><span><strong>{skill.name}</strong><small>{skill.category}</small></span></label>;
                             })}</div></section>
-                            <div className="agent-detail-actions"><button className="btn btn-acao" type="button" onClick={() => { setSkillsAgentFilter(agent.id); setAgentsSubTab('skills'); setSelectedAgentId(null); }}>Abrir biblioteca de Skills</button><button className="btn btn-perigo" type="button" onClick={async () => { if (!window.confirm(`Excluir o agente “${agent.name}”? Essa ação não pode ser desfeita.`)) return; await fetch(`/api/agents/${agent.id}`, { method: 'DELETE' }); setSelectedAgentId(null); await loadBootstrap(); showToast('Agente removido'); }}><Trash2 size={15} /> Excluir agente</button></div>
+                            <div className="agent-detail-actions"><button className="btn" type="button" onClick={() => toggleAgentActive(agent)}><Power size={15} /> {agent.active ? 'Pausar agente' : 'Ativar agente'}</button><button className="btn btn-acao" type="button" onClick={() => { setSkillsAgentFilter(agent.id); setAgentsSubTab('skills'); setSelectedAgentId(null); }}>Abrir biblioteca de Skills</button><button className="btn btn-perigo" type="button" onClick={async () => { if (!window.confirm(`Excluir o agente “${agent.name}”? Essa ação não pode ser desfeita.`)) return; await fetch(`/api/agents/${agent.id}`, { method: 'DELETE' }); setSelectedAgentId(null); await loadBootstrap(); showToast('Agente removido'); }}><Trash2 size={15} /> Excluir agente</button></div>
                           </div>
                         </aside>
                       </div>

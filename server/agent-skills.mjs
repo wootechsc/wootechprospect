@@ -19,6 +19,14 @@ export const AGENT_SKILL_INSTRUCTIONS = {
   responder: 'Classifique a mensagem (dúvida, interesse, reclamação, elogio ou spam) e responda ao ponto. Não declare uma reclamação resolvida sem confirmação.',
   'operacao-do-dia': 'Priorize pendências usando registros, responsáveis e prazos existentes. Diferencie tarefa sugerida de tarefa executada; não invente responsáveis ou datas.',
   'avaliar-ideia': 'Apresente benefícios, riscos e lacunas com base em evidências. Não trate correlação como causa; sugira próximos passos testáveis.',
+  'triagem-juridica-oab': 'Colete área, fatos essenciais, datas/prazos e documentos disponíveis com 1 pergunta por vez. Nunca prometa ganho de causa ou valores exatos de indenização. Sinalize urgência em prazos curtos, flagrantes ou medidas protetivas.',
+  'triagem-clinica-etica': 'Identifique especialidade/procedimento, modalidade e turno preferido. Nunca dê diagnóstico clínico, interprete exames ou prescreva medicamentos. Em emergência médica ou crise emocional, oriente atendimento urgente e acione handoff humano.',
+  'pedido-delivery-carrinho': 'Use apenas itens, variações e preços ativos no catálogo. Confirme quantidades, observações, endereço completo e pagamento (troco ou Pix). Envie resumo antes de registrar o pedido.',
+  'agendamento-autonomo': 'Ofereça somente janelas realmente livres na agenda consultada. Só agende após o cliente confirmar dia e horário explicitamente.',
+  'qualificacao-imobiliaria': 'Levante compra/locação, bairros, quartos/vagas, faixa de orçamento e forma de pagamento ou garantia. Sugira apenas imóveis reais do catálogo e conduza para visita.',
+  'orcamento-servico-local': 'Colete modelo/veículo/ambiente, sintoma ou serviço desejado, urgência e bairro/CEP. Nunca invente valor de peças ou obra sem diagnóstico.',
+  'cobranca-pix-autonoma': 'Gere Pix somente após confirmação de item/sinal e valor exato. Nunca invente chave Pix nem confirme recebimento sem prova.',
+  'handoff-humano-seguro': 'Ao detectar pedido explícito por humano, emergência, reclamação severa ou caso fora do escopo, registre o resumo no dossiê e pause a automação para transferência humana.',
 };
 
 export function parseGitHubSkillUrl(input) {

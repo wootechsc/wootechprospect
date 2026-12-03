@@ -117,6 +117,28 @@ export interface ChatMessage {
   created_at: string;
 }
 
+export interface AgentAutonomyConfig {
+  canUpdateDossier?: boolean;
+  canAdvanceStage?: boolean;
+  canSchedule?: boolean;
+  canCreateOrder?: boolean;
+  canCreateProposal?: boolean;
+  canGeneratePix?: boolean;
+  canLookupPack?: boolean;
+  handoffOnEmergency?: boolean;
+}
+
+export interface AgentConfig {
+  templateId?: string;
+  category?: string;
+  subArea?: string;
+  tagline?: string;
+  triggers?: string[];
+  autonomy?: AgentAutonomyConfig;
+  requiredIntegrations?: string[];
+  sampleClientMessage?: string;
+}
+
 export interface AgentItem {
   id: string;
   name: string;
@@ -125,7 +147,26 @@ export interface AgentItem {
   system_prompt: string;
   tools: string[];
   skills?: string[];
+  config?: AgentConfig;
   active: number;
+}
+
+export interface AgentTemplateItem {
+  id: string;
+  name: string;
+  shortName: string;
+  category: string;
+  subArea: string;
+  role: string;
+  niche: string;
+  tagline: string;
+  triggers: string[];
+  skills: string[];
+  tools: string[];
+  autonomy: AgentAutonomyConfig;
+  requiredIntegrations: string[];
+  sampleClientMessage: string;
+  system_prompt: string;
 }
 
 export interface CompanyProfile {
@@ -439,6 +480,8 @@ export interface WhatsAppStatus {
 export interface BootstrapData {
   contacts: Contact[];
   agents: AgentItem[];
+  agentTemplates?: AgentTemplateItem[];
+  agentTemplateCategories?: string[];
   importedAgentSkills?: AgentSkillItem[];
   companyProfile?: CompanyProfile;
   workflows: WorkflowItem[];

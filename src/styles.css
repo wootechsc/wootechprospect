@@ -16470,6 +16470,62 @@ html[data-theme='dark'] .agent-reference-workspace .agent-detail-skill.on .agent
 @media(max-width:720px) { .agent-reference-workspace { padding: 18px; } .agent-reference-workspace .agent-detail-backdrop { padding: 0; } .agent-reference-workspace .agent-detail-panel { width: 100%; height: 100%; border-radius: 0; display: block; overflow: auto; } .agent-reference-workspace .agent-detail-head { padding: 25px; } .agent-reference-workspace .agent-detail-avatar { display: none; } .agent-reference-workspace .agent-detail-scroll { overflow: visible; padding: 20px; } .agent-reference-workspace .agent-detail-close { top: 15px; right: 15px; } .agent-capacity-grid { grid-template-columns: 1fr; } .agent-reference-workspace .agent-overview-strip { gap: 22px; } .agent-profile-metrics { grid-template-columns: 1fr; } }
 @media(prefers-reduced-motion:reduce) { .agent-reference-workspace *, .agent-reference-workspace *::before { animation: none !important; transition: none !important; } }
 
+/* ========== Modelos Locais Autônomos, Readiness & Simulador ========== */
+.agent-readiness-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px; border: 1px solid var(--agent-line); border-radius: 14px; background: var(--superficie); }
+.agent-readiness-pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 600; background: var(--rebaixo); color: var(--tinta-2); }
+.agent-readiness-pill.ok { background: color-mix(in srgb, #3e9c61 15%, var(--superficie)); color: #267343; }
+.agent-readiness-pill.warn { background: color-mix(in srgb, #d97706 16%, var(--superficie)); color: #b45309; }
+html[data-theme='dark'] .agent-readiness-pill.ok { color: #7ee2a3; }
+html[data-theme='dark'] .agent-readiness-pill.warn { color: #fbbf24; }
+
+.agent-autonomy-row { display: flex; flex-wrap: wrap; gap: 5px; }
+.agent-autonomy-pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 999px; font-size: 10px; font-weight: 600; border: 1px solid var(--agent-line); background: color-mix(in srgb, var(--agent-lime) 18%, var(--superficie)); color: var(--agent-ink); }
+html[data-theme='dark'] .agent-autonomy-pill { background: rgba(186, 255, 88, 0.12); color: #e2f8b8; border-color: rgba(186, 255, 88, 0.25); }
+
+.agent-templates-wrap { display: flex; flex-direction: column; gap: 16px; }
+.agent-templates-toolbar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.agent-template-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.agent-template-card { display: flex; flex-direction: column; gap: 10px; padding: 16px 18px; border-radius: 18px; border: 1px solid var(--agent-line); background: var(--superficie); transition: border-color 140ms ease, transform 140ms ease; }
+.agent-template-card:hover { border-color: var(--agent-muted); transform: translateY(-2px); }
+.agent-template-card.is-installed { border-color: #3e9c61; }
+.agent-template-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.agent-template-cat { display: inline-flex; align-items: center; padding: 3px 9px; border-radius: 999px; font-size: 10px; font-weight: 700; background: #eef1ea; color: #3c4637; }
+html[data-theme='dark'] .agent-template-cat { background: var(--rebaixo); color: var(--tinta-2); }
+.agent-template-sub { font-size: 11px; color: var(--agent-muted); font-weight: 500; }
+.agent-template-title { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: -.02em; color: var(--agent-ink); }
+.agent-template-tagline { margin: 0; font-size: 12.5px; line-height: 1.48; color: var(--agent-muted); }
+.agent-template-triggers { font-size: 11px; color: var(--agent-muted); line-height: 1.4; }
+.agent-template-triggers span { font-weight: 600; color: var(--agent-ink); }
+.agent-template-actions { display: flex; gap: 8px; margin-top: auto; padding-top: 8px; border-top: 1px solid var(--agent-line); flex-wrap: wrap; }
+.agent-template-actions .btn { flex: 1 1 auto; justify-content: center; font-size: 12px; min-height: 34px; }
+
+.agent-template-modal { position: relative; width: min(860px, 100%); max-height: min(88vh, 840px); border-radius: 22px; background: var(--superficie); border: 1px solid var(--agent-line); display: flex; flex-direction: column; overflow: hidden; }
+.agent-template-modal-head { padding: 22px 54px 16px 24px; border-bottom: 1px solid var(--agent-line); position: relative; }
+.agent-template-modal-head h3 { margin: 8px 0 4px; font-size: 22px; font-weight: 600; color: var(--agent-ink); }
+.agent-template-modal-head p { margin: 0; font-size: 13px; color: var(--agent-muted); }
+.agent-template-modal-body { padding: 18px 24px; overflow: auto; display: flex; flex-direction: column; gap: 14px; }
+.agent-template-modal-foot { padding: 14px 24px; border-top: 1px solid var(--agent-line); display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
+.agent-protocol-pre { margin: 4px 0 0; padding: 14px; border-radius: 12px; border: 1px solid var(--agent-line); background: var(--rebaixo); font-family: inherit; font-size: 12.5px; line-height: 1.55; white-space: pre-wrap; color: var(--agent-ink); max-height: 260px; overflow: auto; }
+.agent-trigger-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+.agent-sample-box { padding: 12px 14px; border-radius: 12px; border: 1px dashed var(--agent-line); background: var(--rebaixo); display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--agent-muted); }
+.agent-sample-box strong { color: var(--agent-ink); font-weight: 600; font-size: 13px; }
+
+.agent-sim-box { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 14px; border: 1px solid var(--agent-line); background: var(--superficie); }
+.agent-sim-turns { display: flex; flex-direction: column; gap: 8px; max-height: 220px; overflow: auto; }
+.agent-sim-empty { margin: 0; font-size: 12px; color: var(--agent-muted); display: flex; align-items: flex-start; gap: 8px; line-height: 1.45; }
+.agent-sim-empty svg { flex: 0 0 auto; margin-top: 2px; }
+.agent-sim-msg { display: flex; flex-direction: column; gap: 4px; }
+.agent-sim-msg.user { align-items: flex-end; }
+.agent-sim-msg.assistant { align-items: flex-start; }
+.agent-sim-bubble { max-width: 90%; padding: 8px 12px; border-radius: 12px; font-size: 12.5px; line-height: 1.45; white-space: pre-wrap; background: var(--rebaixo); color: var(--agent-ink); }
+.agent-sim-msg.user .agent-sim-bubble { background: var(--agent-ink); color: var(--superficie); }
+.agent-sim-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; font-size: 11px; color: var(--agent-muted); }
+.agent-sim-controls { display: flex; gap: 8px; }
+.agent-sim-controls .input { flex: 1 1 auto; }
+
+@media(max-width:1100px) { .agent-template-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media(max-width:680px) { .agent-template-grid { grid-template-columns: 1fr; } }
+
 
 /* ========== Sua Operação (Sala Espacial Isométrica) ========== */
 .app-shell.operations-stage {

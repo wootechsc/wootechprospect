@@ -176,6 +176,7 @@ try { db.exec('ALTER TABLE products ADD COLUMN supplier_id TEXT'); } catch {}
 try { db.exec("ALTER TABLE custom_tools ADD COLUMN sample_input TEXT NOT NULL DEFAULT ''"); } catch {}
 try { db.exec("ALTER TABLE proposals ADD COLUMN doc_type TEXT NOT NULL DEFAULT 'proposta'"); } catch {}
 try { db.exec("ALTER TABLE agents ADD COLUMN skills_json TEXT NOT NULL DEFAULT '[]'"); } catch {}
+try { db.exec("ALTER TABLE agents ADD COLUMN config_json TEXT NOT NULL DEFAULT '{}'"); } catch {}
 
 export function getSetting(key, fallback = null) {
   const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(key);

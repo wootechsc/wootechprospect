@@ -1,9 +1,11 @@
-import { db, getSetting, setSetting, uid } from './db.mjs';
+import { db, getSetting, localDate, setSetting, uid } from './db.mjs';
 import { queryDataJudProcess, auditLeadWebsite } from './packs.mjs';
 import { attributeFromText } from './tracking.mjs';
-import { listCatalogProducts } from './catalog-v3.mjs';
+import { applyOrderStockLifecycle, listCatalogProducts } from './catalog-v3.mjs';
 import { AGENT_SKILL_INSTRUCTIONS } from './agent-skills.mjs';
 import { CONNECTION_GROUPS, getDecryptedConnectionConfig } from './garimpo-system.mjs';
+import { getAvailability, createMeeting } from './google-calendar.mjs';
+import { generatePixCharge } from './pix.mjs';
 import {
   calculateAiCost,
   checkAndReserveBudget,
@@ -549,44 +551,129 @@ export async function callBYOK({
   }
 }
 
-// live = mensagem real de um cliente no WhatsApp. Os lembretes de configuração ("conecte sua chave")
-// só aparecem no simulador: no WhatsApp eles chegariam ao cliente final.
-export async function processIncomingMessage(contactId, text, { live = false } = {}) {
-  const contact = db.prepare('SELECT * FROM contacts WHERE id = ?').get(contactId);
-  if (!contact) return null;
-  try { attributeFromText(contactId, text); } catch {}
+function normText(s) {
+  return String(s || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+}
 
-  const products = listCatalogProducts();
-  const agents = db.prepare('SELECT * FROM agents WHERE active = 1').all();
-  const history = db
-    .prepare('SELECT sender, body FROM messages WHERE contact_id = ? ORDER BY created_at DESC LIMIT 12')
-    .all(contactId)
-    .reverse();
+function parseJsonSafe(raw, fallback) {
+  try {
+    return raw ? JSON.parse(raw) : fallback;
+  } catch {
+    return fallback;
+  }
+}
 
-  // Detect niche super-power triggers automatically (CNJ number or Website URL)
-  let packInsight = '';
-  let chosenAgent = agents.find((a) => a.role === 'sdr') || agents[0];
-  const cnjMatch = text.match(/\d{7}-?\d{2}\.?\d{4}\.?\d\.?\d{2}\.?\d{4}/);
-  const urlMatch = text.match(/https?:\/\/[^\s]+/i);
+function hydrateAgent(row) {
+  if (!row) return null;
+  const tools = parseJsonSafe(row.tools_json, []);
+  const skills = parseJsonSafe(row.skills_json, []);
+  const config = parseJsonSafe(row.config_json, {});
+  const autonomy = {
+    canUpdateDossier: true,
+    canAdvanceStage: true,
+    canSchedule:
+      tools.includes('schedule_meeting') ||
+      tools.includes('schedule_meet') ||
+      skills.includes('agenda') ||
+      skills.includes('agendamento-autonomo'),
+    canCreateOrder: tools.includes('create_order') || skills.includes('pedido-delivery-carrinho'),
+    canCreateProposal: tools.includes('create_proposal') || skills.includes('proposta'),
+    canGeneratePix: tools.includes('generate_pix') || skills.includes('cobranca-pix-autonoma'),
+    canLookupPack: tools.includes('datajud_lookup') || row.niche?.startsWith('advoc'),
+    handoffOnEmergency: true,
+    ...(config?.autonomy && typeof config.autonomy === 'object' ? config.autonomy : {}),
+  };
+  const triggers = Array.isArray(config?.triggers) ? config.triggers : [];
+  return { ...row, tools, skills, config, autonomy, triggers };
+}
+
+export function selectAgentForMessage(rawAgents, contact, dossier, text, { cnjMatch = null } = {}) {
+  const agents = (rawAgents || []).map(hydrateAgent).filter(Boolean);
+  if (!agents.length) return { chosenAgent: null, routeReason: 'none' };
 
   if (cnjMatch) {
-    chosenAgent = agents.find((a) => a.niche === 'advogado') || chosenAgent;
-    const dj = await queryDataJudProcess(cnjMatch[0]);
-    if (dj.ok) {
-      packInsight = `[DataJud CNJ · ${dj.tribunal}] Classe: ${dj.classe}. Órgão: ${dj.orgaoJulgador}. ${dj.resumoCliente}`;
-    } else {
-      packInsight = `[DataJud CNJ] ${dj.error}`;
-    }
-  } else if (urlMatch) {
-    const audit = await auditLeadWebsite(urlMatch[0]);
-    if (audit.ok) {
-      packInsight = `[Auditoria de Site] ${audit.pitchHook}`;
-    }
-  } else if (/pre[çc]o|valor|proposta|quanto custa|or[çc]amento/i.test(text)) {
-    chosenAgent = agents.find((a) => a.role === 'closer') || chosenAgent;
+    const legal =
+      agents.find((a) => /^advogad|^advocacia/i.test(a.niche || '') || a.tools.includes('datajud_lookup')) ||
+      null;
+    if (legal) return { chosenAgent: legal, routeReason: 'cnj_match' };
   }
 
-  const catalogSummary = products
+  const normalized = normText(text);
+  let bestAgent = null;
+  let bestScore = 0;
+
+  for (const agent of agents) {
+    let score = 0;
+    for (const trig of agent.triggers) {
+      const nt = normText(trig).trim();
+      if (nt && normalized.includes(nt)) score += 3;
+    }
+    const nicheTokens = normText(`${agent.niche || ''} ${agent.config?.subArea || ''}`)
+      .split(/[\s\-_/]+/)
+      .filter((t) => t.length >= 4 && t !== 'geral' && t !== 'niche');
+    for (const tok of nicheTokens) {
+      if (normalized.includes(tok)) score += 2;
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      bestAgent = agent;
+    }
+  }
+
+  if (bestAgent && bestScore > 0) {
+    return { chosenAgent: bestAgent, routeReason: 'trigger_match' };
+  }
+
+  if (dossier?.assignedAgentId) {
+    const pinned = agents.find((a) => a.id === dossier.assignedAgentId);
+    if (pinned) return { chosenAgent: pinned, routeReason: 'pinned_specialist' };
+  }
+
+  if (contact?.niche && contact.niche !== 'geral') {
+    const byNiche = agents.find((a) => a.niche === contact.niche);
+    if (byNiche) return { chosenAgent: byNiche, routeReason: 'contact_niche' };
+  }
+
+  const singleNiche = agents.filter((a) => a.role === 'niche');
+  if (/pre[çc]o|valor|proposta|quanto custa|or[çc]amento/i.test(text)) {
+    const closer = agents.find((a) => a.role === 'closer');
+    if (closer) return { chosenAgent: closer, routeReason: 'price_closer' };
+  }
+
+  if (singleNiche.length === 1 && !agents.some((a) => a.id === 'ag_sdr' && a.active)) {
+    return { chosenAgent: singleNiche[0], routeReason: 'sole_specialist' };
+  }
+
+  const sdr = agents.find((a) => a.role === 'sdr');
+  if (sdr) return { chosenAgent: sdr, routeReason: 'default_sdr' };
+  return { chosenAgent: singleNiche[0] || agents[0], routeReason: 'first_active' };
+}
+
+function buildCompanyContextText() {
+  const companyProfile = getSetting('company_profile', null);
+  if (!companyProfile || typeof companyProfile !== 'object') return '';
+  const lines = [];
+  if (companyProfile.companyName) lines.push(`Empresa: ${companyProfile.companyName}${companyProfile.segment ? ` (${companyProfile.segment})` : ''}`);
+  if (companyProfile.whatWeDo) lines.push(`O que fazemos: ${companyProfile.whatWeDo}`);
+  if (companyProfile.whoWeServe) lines.push(`Para quem resolvemos (ICP): ${companyProfile.whoWeServe}`);
+  if (companyProfile.differentials) lines.push(`Diferenciais reais: ${companyProfile.differentials}`);
+  if (companyProfile.toneOfVoice) lines.push(`Tom de voz obrigatório: ${companyProfile.toneOfVoice}`);
+  if (companyProfile.businessHours) lines.push(`Horário comercial: ${companyProfile.businessHours}`);
+  if (companyProfile.serviceRules) lines.push(`Regras de atendimento: ${companyProfile.serviceRules}`);
+  if (Array.isArray(companyProfile.blacklist) && companyProfile.blacklist.length) {
+    lines.push(`LISTA NEGRA (NUNCA abordar, mencionar ou atender fora da política): ${companyProfile.blacklist.join(', ')}`);
+  }
+  if (Array.isArray(companyProfile.forbiddenJargon) && companyProfile.forbiddenJargon.length) {
+    lines.push(`JARGÕES E PALAVRAS PROIBIDAS (NUNCA usar na resposta): ${companyProfile.forbiddenJargon.join(', ')}`);
+  }
+  return lines.length ? `\n\nIDENTIDADE E REGRAS DA EMPRESA:\n${lines.join('\n')}` : '';
+}
+
+function buildCatalogSummary(products) {
+  return (products || [])
     .filter((p) => p.item_type !== 'raw_material')
     .map((p) => {
       const availLabel =
@@ -605,36 +692,321 @@ export async function processIncomingMessage(contactId, text, { live = false } =
         Array.isArray(p.variants) && p.variants.length > 0
           ? ` | variações: ${p.variants.filter((v) => v.active !== false).map((v) => `${v.name} R$ ${v.price}`).join(', ')}`
           : '';
-      return `- ${p.name} [${p.category}] · R$ ${p.price}/${p.unit} · ${availLabel}${varLabel}: ${p.description}`;
+      return `- [${p.id}] ${p.name} [${p.category}] · R$ ${p.price}/${p.unit} · ${availLabel}${varLabel}: ${p.description}`;
     })
     .join('\n');
+}
 
-  const dossier = JSON.parse(contact.dossier_json || '{}');
-  const companyProfile = getSetting('company_profile', null);
-  let companyContextText = '';
-  if (companyProfile && typeof companyProfile === 'object') {
-    const lines = [];
-    if (companyProfile.companyName) lines.push(`Empresa: ${companyProfile.companyName}${companyProfile.segment ? ` (${companyProfile.segment})` : ''}`);
-    if (companyProfile.whatWeDo) lines.push(`O que fazemos: ${companyProfile.whatWeDo}`);
-    if (companyProfile.whoWeServe) lines.push(`Para quem resolvemos (ICP): ${companyProfile.whoWeServe}`);
-    if (companyProfile.differentials) lines.push(`Diferenciais reais: ${companyProfile.differentials}`);
-    if (companyProfile.toneOfVoice) lines.push(`Tom de voz obrigatório: ${companyProfile.toneOfVoice}`);
-    if (companyProfile.businessHours) lines.push(`Horário comercial: ${companyProfile.businessHours}`);
-    if (companyProfile.serviceRules) lines.push(`Regras de atendimento: ${companyProfile.serviceRules}`);
-    if (Array.isArray(companyProfile.blacklist) && companyProfile.blacklist.length) {
-      lines.push(`LISTA NEGRA (NUNCA abordar, mencionar ou atender fora da política): ${companyProfile.blacklist.join(', ')}`);
+async function fetchAvailabilityPreview(autonomy) {
+  if (!autonomy?.canSchedule) return '';
+  try {
+    const todayIso = localDate();
+    const days = [0, 1, 2].map((offset) => {
+      const base = new Date(Date.parse(`${todayIso}T12:00:00Z`) + offset * 86400000);
+      return base.toISOString().slice(0, 10);
+    });
+    const parts = [];
+    for (const d of days) {
+      const av = await getAvailability({ date: d, actor: 'agent' }).catch(() => null);
+      if (!av?.ok) continue;
+      const free = (av.slots || []).filter((s) => s.available).slice(0, 6).map((s) => s.time);
+      if (free.length) parts.push(`${d}: ${free.join(', ')}`);
     }
-    if (Array.isArray(companyProfile.forbiddenJargon) && companyProfile.forbiddenJargon.length) {
-      lines.push(`JARGÕES E PALAVRAS PROIBIDAS (NUNCA usar na resposta): ${companyProfile.forbiddenJargon.join(', ')}`);
+    return parts.length ? parts.join(' | ') : '';
+  } catch {
+    return '';
+  }
+}
+
+async function lookupCepInsight(text, autonomy) {
+  if (process.env.NODE_ENV === 'test' || !autonomy?.canLookupPack) return '';
+  const m = String(text || '').match(/\b(\d{5})-?(\d{3})\b/);
+  if (!m) return '';
+  const cep = `${m[1]}${m[2]}`;
+  try {
+    const res = await fetch(`https://viacep.com.br/ws/${cep}/json/`, { signal: AbortSignal.timeout(2500) });
+    if (!res.ok) return '';
+    const data = await res.json();
+    if (data?.erro) return `[ViaCEP ${cep}] CEP não encontrado.`;
+    const street = [data.logradouro, data.bairro].filter(Boolean).join(', ');
+    return `[ViaCEP ${cep}] ${street ? `${street} · ` : ''}${data.localidade}/${data.uf}`;
+  } catch {
+    return '';
+  }
+}
+
+export function extractActionsFromReply(rawText) {
+  const src = String(rawText || '');
+  const match = src.match(/<actions>\s*([\s\S]*?)\s*<\/actions>/i);
+  let actions = [];
+  if (match && match[1]) {
+    try {
+      const parsed = JSON.parse(match[1].trim());
+      if (Array.isArray(parsed)) actions = parsed.filter((a) => a && typeof a === 'object' && typeof a.type === 'string');
+    } catch {}
+  }
+  const cleanText = src
+    .replace(/<actions>[\s\S]*?<\/actions>/gi, '')
+    .replace(/<actions>[\s\S]*$/gi, '')
+    .trim();
+  return { cleanText, actions };
+}
+
+function buildAutonomousDirective(autonomy, { hasPixKey, availabilityText }) {
+  const allowed = [];
+  if (autonomy.canUpdateDossier) {
+    allowed.push('{"type":"update_dossier","fields":{"pain":"...","urgency":"alta|media|baixa","budget":"...","nextStep":"...","city":"...","email":"...","doc":"...","summary":"...","tags":["..."],"custom":{}}}');
+  }
+  if (autonomy.canAdvanceStage) {
+    allowed.push('{"type":"advance_stage","stage":"novo|qualificacao|proposta|reuniao|fechado"}');
+  }
+  if (autonomy.canSchedule) {
+    allowed.push('{"type":"schedule_meeting","title":"...","scheduled_at":"YYYY-MM-DDTHH:MM:00","duration_minutes":30,"notes":"..."} (SOMENTE quando o cliente confirmar dia e horário dentre os disponíveis)');
+  }
+  if (autonomy.canCreateOrder) {
+    allowed.push('{"type":"create_order","product_id":"ID_DO_CATALOGO_SE_HOUVER","item_name":"...","quantity":1,"total_amount":0,"notes":"Endereço, observações e forma de pagamento"} (SOMENTE após o cliente confirmar o pedido)');
+  }
+  if (autonomy.canCreateProposal) {
+    allowed.push('{"type":"create_proposal","product_id":"ID_DO_CATALOGO_OPCIONAL"}');
+  }
+  if (autonomy.canGeneratePix && hasPixKey) {
+    allowed.push('{"type":"generate_pix","amount":0,"description":"..."} (SOMENTE com valor confirmado e pedido do cliente)');
+  }
+  if (autonomy.handoffOnEmergency) {
+    allowed.push('{"type":"handoff_human","reason":"..."} (quando pedir atendente humano, houver emergência clínica/criminal/urgência crítica ou caso fora da alçada)');
+  }
+
+  if (!allowed.length) return '';
+  return `
+EXECUÇÃO AUTÔNOMA NO CRM (INVISÍVEL AO CLIENTE):
+${availabilityText ? `Horários livres reais na Agenda (use SOMENTE estes ao propor horário): ${availabilityText}\n` : ''}Após redigir sua mensagem curta para o WhatsApp, se houver dados novos ou ação confirmada pelo cliente, anexe no FINAL da resposta um bloco JSON exatamente no formato:
+<actions>[...]</actions>
+Ações habilitadas para você:
+- ${allowed.join('\n- ')}
+NUNCA mencione "<actions>", JSON ou sistemas internos na mensagem do cliente.`;
+}
+
+async function executeAutonomousActions({ actions, contact, chosenAgent, autonomy, products, dryRun = false }) {
+  const executed = [];
+  let generatedPix = null;
+  const gcalAuto = getSetting('google_calendar_config', {})?.automation || {};
+  const todayIso = localDate();
+
+  for (const act of actions.slice(0, 6)) {
+    const type = String(act?.type || '').trim();
+    if (!type) continue;
+
+    if (dryRun) {
+      executed.push({ type, status: 'simulated', payload: act });
+      continue;
     }
-    if (lines.length) {
-      companyContextText = `\n\nIDENTIDADE E REGRAS DA EMPRESA:\n${lines.join('\n')}`;
+
+    if (type === 'update_dossier' && autonomy.canUpdateDossier) {
+      const fields = act.fields && typeof act.fields === 'object' ? act.fields : act;
+      const curDossier = parseJsonSafe(contact.dossier_json, {});
+      const nextTags = Array.isArray(fields.tags)
+        ? [...new Set([...(Array.isArray(curDossier.tags) ? curDossier.tags : []), ...fields.tags.map(String)])]
+        : curDossier.tags;
+      const merged = {
+        ...curDossier,
+        ...(fields.summary ? { summary: String(fields.summary).slice(0, 320) } : {}),
+        ...(fields.pain ? { pain: String(fields.pain).slice(0, 220) } : {}),
+        ...(fields.urgency ? { urgency: String(fields.urgency).slice(0, 40) } : {}),
+        ...(fields.budget ? { budget: String(fields.budget).slice(0, 80) } : {}),
+        ...(fields.nextStep ? { nextStep: String(fields.nextStep).slice(0, 180) } : {}),
+        ...(fields.custom && typeof fields.custom === 'object' ? { custom: { ...(curDossier.custom || {}), ...fields.custom } } : {}),
+        ...(nextTags ? { tags: nextTags } : {}),
+        updatedAt: new Date().toISOString(),
+      };
+      contact.dossier_json = JSON.stringify(merged);
+      db.prepare(
+        `UPDATE contacts SET
+          dossier_json = ?,
+          city = COALESCE(NULLIF(?, ''), city),
+          email = COALESCE(NULLIF(?, ''), email),
+          doc = COALESCE(NULLIF(?, ''), doc)
+         WHERE id = ?`
+      ).run(
+        contact.dossier_json,
+        String(fields.city || '').trim(),
+        String(fields.email || '').trim(),
+        String(fields.doc || '').trim(),
+        contact.id
+      );
+      executed.push({ type, status: 'ok' });
+    } else if (type === 'advance_stage' && autonomy.canAdvanceStage) {
+      const allowedStages = (getSetting('commercial_stages', []) || []).map((s) => s.id);
+      const validSet = new Set(allowedStages.length ? allowedStages : ['novo', 'qualificacao', 'proposta', 'reuniao', 'fechado']);
+      const nextStage = String(act.stage || '').trim();
+      if (validSet.has(nextStage) && nextStage !== contact.stage) {
+        db.prepare('UPDATE contacts SET stage = ?, updated_at = ? WHERE id = ?').run(nextStage, new Date().toISOString(), contact.id);
+        contact.stage = nextStage;
+        executed.push({ type, status: 'ok', stage: nextStage });
+      }
+    } else if (type === 'schedule_meeting' && autonomy.canSchedule) {
+      if (gcalAuto.allowAgentsSchedule === false) {
+        executed.push({ type, status: 'blocked', reason: 'Agendamento automático por agentes desativado.' });
+        continue;
+      }
+      const scheduledAt = String(act.scheduled_at || '').trim();
+      if (!scheduledAt) continue;
+      try {
+        const resMtg = await createMeeting(
+          {
+            contact_id: contact.id,
+            agent_id: chosenAgent?.id || null,
+            title: String(act.title || `Atendimento · ${contact.name}`).slice(0, 120),
+            scheduled_at: scheduledAt.length === 16 ? `${scheduledAt}:00` : scheduledAt,
+            duration_minutes: Number(act.duration_minutes) || 30,
+            notes: String(act.notes || `Agendado automaticamente por ${chosenAgent?.name || 'Agente IA'}`).slice(0, 400),
+          },
+          { actor: 'agent' }
+        );
+        if (resMtg?.ok && resMtg.meeting) {
+          db.prepare("UPDATE contacts SET stage = 'reuniao', updated_at = ? WHERE id = ?").run(new Date().toISOString(), contact.id);
+          executed.push({
+            type,
+            status: 'ok',
+            meetingId: resMtg.meeting.id,
+            scheduled_at: resMtg.meeting.scheduled_at,
+            meet_url: resMtg.meeting.meet_url || '',
+          });
+        }
+      } catch (err) {
+        executed.push({ type, status: 'error', reason: err?.message || 'Falha ao agendar' });
+      }
+    } else if (type === 'create_order' && autonomy.canCreateOrder) {
+      const qty = Math.max(1, Number(act.quantity || 1));
+      const matchedProd =
+        (act.product_id ? products.find((p) => p.id === act.product_id) : null) ||
+        products.find((p) => normText(p.name) === normText(act.item_name || '')) ||
+        null;
+      const itemName = String(act.item_name || matchedProd?.name || 'Pedido WhatsApp').slice(0, 140);
+      const amount = Number(act.total_amount) > 0 ? Number(act.total_amount) : matchedProd ? Number(matchedProd.price) * qty : 0;
+      const orderId = uid('ord');
+      const now = new Date().toISOString();
+      try {
+        db.exec('BEGIN');
+        db.prepare(
+          'INSERT INTO orders (id, contact_id, customer_name, product_id, item_name, quantity, total_amount, op_stage, notes, stock_state, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        ).run(orderId, contact.id, contact.name, matchedProd?.id || null, itemName, qty, amount, 'recebido', String(act.notes || '').slice(0, 400), 'none', now);
+        if (matchedProd?.id) {
+          const inserted = db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId);
+          applyOrderStockLifecycle(inserted, 'created', { actor: 'agent', skipTransaction: true });
+        }
+        db.prepare("UPDATE contacts SET stage = 'fechado', deal_value = CASE WHEN ? > 0 THEN ? ELSE deal_value END, updated_at = ? WHERE id = ?").run(
+          amount,
+          amount,
+          now,
+          contact.id
+        );
+        db.exec('COMMIT');
+        executed.push({ type, status: 'ok', orderId, itemName, totalAmount: amount });
+      } catch (err) {
+        try { db.exec('ROLLBACK'); } catch {}
+        executed.push({ type, status: 'error', reason: err?.message || 'Falha ao registrar pedido' });
+      }
+    } else if (type === 'create_proposal' && autonomy.canCreateProposal) {
+      try {
+        const prop = await generateProposalForContact(contact.id, act.product_id || null);
+        executed.push({ type, status: 'ok', proposalId: prop?.id, amount: prop?.amount });
+      } catch (err) {
+        executed.push({ type, status: 'error', reason: err?.message || 'Falha ao gerar proposta' });
+      }
+    } else if (type === 'generate_pix' && autonomy.canGeneratePix) {
+      const pixCfg = getSetting('pix_config', {});
+      const amount = Number(act.amount || 0);
+      if (pixCfg?.key && amount > 0) {
+        const pix = await generatePixCharge({
+          key: pixCfg.key,
+          merchantName: pixCfg.merchantName || 'ZAPFLOW',
+          city: pixCfg.city || 'SAO PAULO',
+          amount,
+          description: String(act.description || `Pedido ${contact.name}`).slice(0, 40),
+        });
+        if (pix.ok) {
+          generatedPix = pix;
+          executed.push({ type, status: 'ok', amount: pix.amount, txid: pix.txid });
+        } else {
+          executed.push({ type, status: 'error', reason: pix.error });
+        }
+      }
+    } else if (type === 'handoff_human') {
+      const reason = String(act.reason || 'Solicitado encaminhamento para atendente humano').slice(0, 200);
+      const pauseHours = Number(getSetting('auto_reply_rules', {})?.humanPauseHours ?? 12) || 12;
+      const until = new Date(Date.now() + pauseHours * 3600_000).toISOString();
+      const curDossier = parseJsonSafe(contact.dossier_json, {});
+      const nextTags = [...new Set([...(Array.isArray(curDossier.tags) ? curDossier.tags : []), 'aguardando_humano'])];
+      db.prepare('UPDATE contacts SET ai_paused_until = ?, dossier_json = ?, updated_at = ? WHERE id = ?').run(
+        until,
+        JSON.stringify({ ...curDossier, handoffReason: reason, tags: nextTags, updatedAt: new Date().toISOString() }),
+        new Date().toISOString(),
+        contact.id
+      );
+      db.prepare(
+        "INSERT INTO messages (id, contact_id, sender, agent_name, body, meta_json, created_at) VALUES (?, ?, 'system', 'Handoff', ?, ?, ?)"
+      ).run(uid('msg'), contact.id, `Atendimento transferido para humano (${chosenAgent?.name || 'Agente'}): ${reason}`, JSON.stringify({ handoff: true, reason, date: todayIso }), new Date().toISOString());
+      executed.push({ type, status: 'ok', reason, pausedUntil: until });
     }
   }
+
+  return { executed, generatedPix };
+}
+
+// live = mensagem real de um cliente no WhatsApp. Os lembretes de configuração ("conecte sua chave")
+// só aparecem no simulador: no WhatsApp eles chegariam ao cliente final.
+export async function processIncomingMessage(contactId, text, { live = false } = {}) {
+  const contact = db.prepare('SELECT * FROM contacts WHERE id = ?').get(contactId);
+  if (!contact) return null;
+  try { attributeFromText(contactId, text); } catch {}
+
+  const products = listCatalogProducts();
+  const agents = db.prepare('SELECT * FROM agents WHERE active = 1 ORDER BY created_at ASC').all();
+  const history = db
+    .prepare('SELECT sender, body FROM messages WHERE contact_id = ? ORDER BY created_at DESC LIMIT 12')
+    .all(contactId)
+    .reverse();
+
+  const dossier = parseJsonSafe(contact.dossier_json, {});
+  const cnjMatch = text.match(/\d{7}-?\d{2}\.?\d{4}\.?\d\.?\d{2}\.?\d{4}/);
+  const urlMatch = text.match(/https?:\/\/[^\s]+/i);
+
+  const { chosenAgent, routeReason } = selectAgentForMessage(agents, contact, dossier, text, { cnjMatch });
+  const autonomy = chosenAgent?.autonomy || {
+    canUpdateDossier: true,
+    canAdvanceStage: true,
+    canSchedule: false,
+    canCreateOrder: false,
+    canCreateProposal: false,
+    canGeneratePix: false,
+    canLookupPack: false,
+    handoffOnEmergency: true,
+  };
+
+  // Detect niche super-power triggers automatically (CNJ number, Website URL, ViaCEP)
+  let packInsight = '';
+  if (cnjMatch) {
+    const dj = await queryDataJudProcess(cnjMatch[0]);
+    if (dj.ok) {
+      packInsight = `[DataJud CNJ · ${dj.tribunal}] Classe: ${dj.classe}. Órgão: ${dj.orgaoJulgador}. ${dj.resumoCliente}`;
+    } else {
+      packInsight = `[DataJud CNJ] ${dj.error}`;
+    }
+  } else if (urlMatch) {
+    const audit = await auditLeadWebsite(urlMatch[0]);
+    if (audit.ok) {
+      packInsight = `[Auditoria de Site] ${audit.pitchHook}`;
+    }
+  } else {
+    packInsight = await lookupCepInsight(text, autonomy);
+  }
+
+  const catalogSummary = buildCatalogSummary(products);
+  const companyContextText = buildCompanyContextText();
   const agentPromptText = chosenAgent?.system_prompt || 'Você é um assistente comercial consultivo no WhatsApp.';
   let skillPromptText = '';
   try {
-    const skillIds = JSON.parse(chosenAgent?.skills_json || '[]');
+    const skillIds = chosenAgent?.skills || parseJsonSafe(chosenAgent?.skills_json, []);
     const storedSkills = getSetting('agent_skills_imported', []);
     const importedSkills = Array.isArray(storedSkills) ? storedSkills : [];
     skillPromptText = skillIds.map((id) => {
@@ -643,14 +1015,20 @@ export async function processIncomingMessage(contactId, text, { live = false } =
       return instructions ? `\n\nSkill ${id}: ${instructions}` : '';
     }).join('');
   } catch {}
+
+  const availabilityText = await fetchAvailabilityPreview(autonomy);
+  const hasPixKey = Boolean(getSetting('pix_config', {})?.key);
+  const autonomousDirective = buildAutonomousDirective(autonomy, { hasPixKey, availabilityText });
+
   const crmText = `Catálogo:\n${catalogSummary}\nDossiê:\n${JSON.stringify(dossier)}`;
   const systemPrompt = `${agentPromptText}${companyContextText}${skillPromptText}
 Responda em português do Brasil, de forma curta e humana (2 a 4 linhas, estilo WhatsApp).
-REGRA OBRIGATÓRIA DE CATÁLOGO: use SOMENTE os preços e variações listados abaixo. NUNCA ofereça item marcado como SEM ESTOQUE ou INDISPONÍVEL e NUNCA invente preços.
+REGRA OBRIGATÓRIA DE CATÁLOGO: use SOMENTE os preços, IDs e variações listados abaixo. NUNCA ofereça item marcado como SEM ESTOQUE ou INDISPONÍVEL e NUNCA invente preços.
+Data de hoje na operação: ${localDate()}
 Catálogo real consultado agora:
 ${catalogSummary || '(Nenhum item ativo no catálogo)'}
 Dossiê atual do cliente: ${JSON.stringify(dossier)}
-${packInsight ? `Informação externa consultada agora: ${packInsight}` : ''}`;
+${packInsight ? `Informação externa consultada agora: ${packInsight}` : ''}${autonomousDirective}`;
 
   const aiMessages = history.map((m) => ({
     role: m.sender === 'client' ? 'user' : 'assistant',
@@ -660,7 +1038,7 @@ ${packInsight ? `Informação externa consultada agora: ${packInsight}` : ''}`;
   const res = await callBYOK({
     system: systemPrompt,
     messages: aiMessages,
-    maxTokens: 320,
+    maxTokens: 650,
     telemetry: {
       module: 'agents',
       feature: 'whatsapp_reply',
@@ -671,14 +1049,37 @@ ${packInsight ? `Informação externa consultada agora: ${packInsight}` : ''}`;
       contextParts: {
         agent: agentPromptText,
         crm: crmText,
-        tools: packInsight,
+        tools: [packInsight, availabilityText].filter(Boolean).join('\n'),
         history: aiMessages.slice(0, -1).map((m) => m.content).join('\n'),
         user: text,
       },
     },
   });
 
-  let replyText = res.text?.trim();
+  const parsedReply = res.text ? extractActionsFromReply(res.text) : { cleanText: '', actions: [] };
+  let replyText = parsedReply.cleanText;
+  let actionsExecuted = [];
+  let generatedPix = null;
+
+  if (parsedReply.actions.length) {
+    const actionOut = await executeAutonomousActions({
+      actions: parsedReply.actions,
+      contact,
+      chosenAgent,
+      autonomy,
+      products,
+    });
+    actionsExecuted = actionOut.executed;
+    generatedPix = actionOut.generatedPix;
+    if (generatedPix?.brCode) {
+      replyText = `${replyText}\n\nPix Copia e Cola (R$ ${generatedPix.amount.toFixed(2)}):\n${generatedPix.brCode}`;
+    }
+    const confirmedMtg = actionsExecuted.find((a) => a.type === 'schedule_meeting' && a.status === 'ok');
+    if (confirmedMtg?.meet_url && !replyText.includes(confirmedMtg.meet_url)) {
+      replyText = `${replyText}\nLink da reunião: ${confirmedMtg.meet_url}`;
+    }
+  }
+
   if (!replyText) {
     // Clean deterministic fallback when user hasn't pasted an API key yet
     if (packInsight) {
@@ -701,10 +1102,15 @@ ${packInsight ? `Informação externa consultada agora: ${packInsight}` : ''}`;
   }
 
   // Lightweight live dossier enrichment (works with or without API key)
+  const freshDossier = parseJsonSafe(
+    db.prepare('SELECT dossier_json FROM contacts WHERE id = ?').get(contactId)?.dossier_json,
+    dossier
+  );
   const nextDossier = {
-    ...dossier,
+    ...freshDossier,
     lastIntent: text.slice(0, 140),
-    pain: dossier.pain || (/site|lento|venda|processo|peso|dieta|estoque/i.test(text) ? text.slice(0, 120) : 'Em levantamento'),
+    pain: freshDossier.pain || (/site|lento|venda|processo|peso|dieta|estoque/i.test(text) ? text.slice(0, 120) : 'Em levantamento'),
+    ...(chosenAgent?.id ? { assignedAgentId: chosenAgent.id, assignedAgentName: chosenAgent.name } : {}),
     updatedAt: new Date().toISOString(),
   };
   if (packInsight) nextDossier.packInsight = packInsight;
@@ -720,26 +1126,122 @@ ${packInsight ? `Informação externa consultada agora: ${packInsight}` : ''}`;
     }
   }
 
+  const nextNiche =
+    contact.niche === 'geral' && chosenAgent?.niche && chosenAgent.niche !== 'geral'
+      ? chosenAgent.niche
+      : contact.niche || 'geral';
+
   const now = new Date().toISOString();
-  db.prepare('UPDATE contacts SET dossier_json = ?, recommended_product_id = ?, last_message_at = ? WHERE id = ?').run(
+  db.prepare('UPDATE contacts SET dossier_json = ?, recommended_product_id = ?, niche = ?, last_message_at = ? WHERE id = ?').run(
     JSON.stringify(nextDossier),
     matchedProdId || null,
+    nextNiche,
     now,
     contactId
   );
 
   const msgId = uid('msg');
+  const msgMeta = {
+    packInsight,
+    byok: res.ok,
+    routeReason,
+    agentId: chosenAgent?.id || null,
+    ...(actionsExecuted.length ? { actionsExecuted } : {}),
+    ...(generatedPix ? { pix: generatedPix } : {}),
+  };
   db.prepare(
     'INSERT INTO messages (id, contact_id, sender, agent_name, body, meta_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
-  ).run(msgId, contactId, 'ai', chosenAgent?.name || 'Agente IA', replyText, JSON.stringify({ packInsight, byok: res.ok }), now);
+  ).run(msgId, contactId, 'ai', chosenAgent?.name || 'Agente IA', replyText, JSON.stringify(msgMeta), now);
 
   return {
     messageId: msgId,
+    agentId: chosenAgent?.id || null,
     agentName: chosenAgent?.name || 'Agente IA',
+    routeReason,
     replyText,
     packInsight,
+    actionsExecuted,
     dossier: nextDossier,
     usedBYOK: res.ok,
+  };
+}
+
+export async function simulateAgentReply(agentId, messageText, history = []) {
+  const row = db.prepare('SELECT * FROM agents WHERE id = ?').get(agentId);
+  if (!row) throw new Error('Agente não encontrado.');
+  const agent = hydrateAgent(row);
+  const products = listCatalogProducts();
+  const catalogSummary = buildCatalogSummary(products);
+  const companyContextText = buildCompanyContextText();
+
+  let skillPromptText = '';
+  const storedSkills = getSetting('agent_skills_imported', []);
+  const importedSkills = Array.isArray(storedSkills) ? storedSkills : [];
+  skillPromptText = (agent.skills || []).map((id) => {
+    const imported = importedSkills.find((skill) => skill.id === id);
+    const instructions = AGENT_SKILL_INSTRUCTIONS[id] || imported?.instructions;
+    return instructions ? `\n\nSkill ${id}: ${instructions}` : '';
+  }).join('');
+
+  const availabilityText = await fetchAvailabilityPreview(agent.autonomy);
+  const hasPixKey = Boolean(getSetting('pix_config', {})?.key);
+  const autonomousDirective = buildAutonomousDirective(agent.autonomy, { hasPixKey, availabilityText });
+  const packInsight = await lookupCepInsight(messageText, agent.autonomy);
+
+  const systemPrompt = `${agent.system_prompt}${companyContextText}${skillPromptText}
+Responda em português do Brasil, de forma curta e humana (2 a 4 linhas, estilo WhatsApp).
+REGRA OBRIGATÓRIA DE CATÁLOGO: use SOMENTE os preços, IDs e variações listados abaixo.
+Data de hoje na operação: ${localDate()}
+Catálogo real consultado agora:
+${catalogSummary || '(Nenhum item ativo no catálogo)'}
+${packInsight ? `Informação externa consultada agora: ${packInsight}` : ''}${autonomousDirective}`;
+
+  const cleanHistory = Array.isArray(history)
+    ? history.filter((m) => m && m.content).slice(-10).map((m) => ({
+        role: m.role === 'assistant' ? 'assistant' : 'user',
+        content: String(m.content),
+      }))
+    : [];
+  const aiMessages = [...cleanHistory, { role: 'user', content: String(messageText || '').trim() }];
+
+  const res = await callBYOK({
+    system: systemPrompt,
+    messages: aiMessages,
+    maxTokens: 650,
+    telemetry: {
+      module: 'agents',
+      feature: 'agent_sandbox_simulator',
+      agentId: agent.id,
+      agentName: agent.name,
+    },
+  });
+
+  if (res.ok && res.text) {
+    const { cleanText, actions } = extractActionsFromReply(res.text);
+    return {
+      ok: true,
+      usedBYOK: true,
+      agentId: agent.id,
+      agentName: agent.name,
+      replyText: cleanText,
+      plannedActions: actions,
+      availabilityPreview: availabilityText,
+      packInsight,
+    };
+  }
+
+  return {
+    ok: true,
+    usedBYOK: false,
+    agentId: agent.id,
+    agentName: agent.name,
+    replyText: `Olá! Aqui é ${agent.name.split(' · ')[0]} (${agent.config?.subArea || agent.niche}). Recebi sua mensagem: "${String(messageText).slice(0, 120)}". (Conecte uma chave de IA em Conexões → IA para simular a resposta LLM ao vivo; os gatilhos, skills e ações autônomas deste agente já estão armados.)`,
+    plannedActions: [
+      ...(agent.autonomy.canUpdateDossier ? [{ type: 'update_dossier', fields: { lastIntent: String(messageText).slice(0, 80) } }] : []),
+      ...(agent.autonomy.canAdvanceStage ? [{ type: 'advance_stage', stage: 'qualificacao' }] : []),
+    ],
+    availabilityPreview: availabilityText,
+    packInsight,
   };
 }
 

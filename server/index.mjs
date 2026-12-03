@@ -19,9 +19,11 @@ import {
   setConsultAiPreference,
   testConsultAiConnection,
   processIncomingMessage,
+  simulateAgentReply,
   upgradeModel,
   generateProposalForContact,
 } from './ai.mjs';
+import { AGENT_TEMPLATE_CATEGORIES, listAgentTemplates, getAgentTemplate } from './agent-templates.mjs';
 import { NICHE_PACKS, queryDataJudProcess, auditLeadWebsite, runNutriAssessment } from './packs.mjs';
 import { connectWhatsApp, disconnectWhatsApp, resumeSavedSession, sendWhatsAppAudio } from './baileys.mjs';
 import {
@@ -289,6 +291,7 @@ app.get('/api/bootstrap', async (req, res) => {
     ...a,
     tools: JSON.parse(a.tools_json || '[]'),
     skills: JSON.parse(a.skills_json || '[]'),
+    config: JSON.parse(a.config_json || '{}'),
   }));
   const importedAgentSkills = getSetting('agent_skills_imported', []);
   const companyProfile = getSetting('company_profile', {
@@ -337,6 +340,8 @@ app.get('/api/bootstrap', async (req, res) => {
   res.json({
     contacts,
     agents,
+    agentTemplates: listAgentTemplates(),
+    agentTemplateCategories: AGENT_TEMPLATE_CATEGORIES,
     importedAgentSkills,
     companyProfile,
     workflows,
@@ -1301,15 +1306,112 @@ app.put('/api/workflows/:id', (req, res) => {
 });
 
 // --- Agents ---
+app.get('/api/agent-templates', (_req, res) => {
+  res.json({ ok: true, categories: AGENT_TEMPLATE_CATEGORIES, templates: listAgentTemplates() });
+});
+
+app.post('/api/agent-templates/:id/instantiate', (req, res) => {
+  const tpl = getAgentTemplate(req.params.id);
+  if (!tpl) return res.status(404).json({ error: 'Modelo de agente não encontrado.' });
+
+  const { forceNew = false, name, system_prompt } = req.body || {};
+  const existingRows = db.prepare('SELECT * FROM agents').all();
+  const existing = !forceNew
+    ? existingRows.find((a) => {
+        try {
+          return JSON.parse(a.config_json || '{}')?.templateId === tpl.id;
+        } catch {
+          return false;
+        }
+      })
+    : null;
+
+  if (existing) {
+    if (!existing.active) {
+      db.prepare('UPDATE agents SET active = 1 WHERE id = ?').run(existing.id);
+    }
+    return res.json({
+      ok: true,
+      alreadyExists: true,
+      reactivated: !existing.active,
+      agent: {
+        ...existing,
+        active: 1,
+        tools: JSON.parse(existing.tools_json || '[]'),
+        skills: JSON.parse(existing.skills_json || '[]'),
+        config: JSON.parse(existing.config_json || '{}'),
+      },
+    });
+  }
+
+  const id = uid('ag');
+  const now = new Date().toISOString();
+  const config = {
+    templateId: tpl.id,
+    category: tpl.category,
+    subArea: tpl.subArea,
+    tagline: tpl.tagline,
+    triggers: tpl.triggers,
+    autonomy: tpl.autonomy,
+    requiredIntegrations: tpl.requiredIntegrations,
+    sampleClientMessage: tpl.sampleClientMessage,
+  };
+  const finalName = String(name || tpl.name).trim();
+  const finalPrompt = String(system_prompt || tpl.system_prompt).trim();
+
+  db.prepare(
+    'INSERT INTO agents (id, name, role, niche, system_prompt, tools_json, skills_json, config_json, active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)'
+  ).run(
+    id,
+    finalName,
+    tpl.role,
+    tpl.niche,
+    finalPrompt,
+    JSON.stringify(tpl.tools),
+    JSON.stringify(tpl.skills),
+    JSON.stringify(config),
+    now
+  );
+
+  res.json({
+    ok: true,
+    alreadyExists: false,
+    agent: {
+      id,
+      name: finalName,
+      role: tpl.role,
+      niche: tpl.niche,
+      system_prompt: finalPrompt,
+      tools: tpl.tools,
+      skills: tpl.skills,
+      config,
+      active: 1,
+      created_at: now,
+    },
+  });
+});
+
+app.post('/api/agents/:id/simulate', async (req, res) => {
+  const text = String(req.body?.text || '').trim();
+  if (!text) return res.status(400).json({ error: 'Digite uma mensagem de teste.' });
+  try {
+    const out = await simulateAgentReply(req.params.id, text, req.body?.history || []);
+    res.json(out);
+  } catch (err) {
+    res.status(404).json({ ok: false, error: err?.message || 'Erro ao simular agente.' });
+  }
+});
+
 app.post('/api/agents', (req, res) => {
-  const { name, role = 'sdr', niche = 'geral', system_prompt, tools = [], skills = [] } = req.body || {};
+  const { name, role = 'sdr', niche = 'geral', system_prompt, tools = [], skills = [], config = {}, active = 1 } = req.body || {};
   if (!name || !system_prompt) return res.status(400).json({ error: 'Nome e prompt são obrigatórios.' });
   const id = uid('ag');
   const now = new Date().toISOString();
-  db.prepare('INSERT INTO agents (id, name, role, niche, system_prompt, tools_json, skills_json, active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)').run(
-    id, name.trim(), role, niche, system_prompt.trim(), JSON.stringify(tools), JSON.stringify(skills), now
+  const activeVal = active ? 1 : 0;
+  db.prepare('INSERT INTO agents (id, name, role, niche, system_prompt, tools_json, skills_json, config_json, active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(
+    id, name.trim(), role, niche, system_prompt.trim(), JSON.stringify(tools), JSON.stringify(skills), JSON.stringify(config || {}), activeVal, now
   );
-  res.json({ id, name, role, niche, system_prompt, tools, skills, active: 1, created_at: now });
+  res.json({ id, name, role, niche, system_prompt, tools, skills, config: config || {}, active: activeVal, created_at: now });
 });
 
 app.put('/api/agents/:id', createAgentUpdateHandler(db));
