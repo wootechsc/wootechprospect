@@ -72,7 +72,7 @@ services:
         - "traefik.http.services.wooprospect.loadbalancer.server.port=4180"
 
   wootech-waha:
-    image: devlikeapro/waha:2025.2.1
+    image: devlikeapro/waha:latest
     networks:
       - wootech_internal
     environment:
