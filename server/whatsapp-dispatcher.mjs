@@ -41,6 +41,38 @@ export async function sendWhatsAppTextUnified(phone, text, opts = {}) {
   const digits = cleanDigits(phone);
   if (!digits || !text) return { sent: false, reason: 'Telefone ou mensagem vazios.' };
 
+  // 0. Se o envio escolheu uma instância específica na Central de Instâncias, respeita ela primeiro
+  //    (não deixa um provedor legado em Conexões interceptar o disparo).
+  if (opts.instanceId) {
+    const instRow = db.prepare('SELECT id, tenant_id, provider, status FROM whatsapp_instances WHERE id = ?').get(opts.instanceId);
+    if (instRow) {
+      if (instRow.provider !== 'baileys') {
+        const { defaultProviderManager } = await import('./whatsapp/provider-manager.mjs');
+        const provRes = await defaultProviderManager.sendText({
+          tenantId: instRow.tenant_id,
+          instanceId: instRow.id,
+          phone: digits,
+          text,
+        });
+        return {
+          ...provRes,
+          sent: Boolean(provRes?.sent),
+          sentViaWhatsApp: Boolean(provRes?.sent),
+          waId: provRes?.messageId || null,
+        };
+      }
+      const multiRes = await defaultBaileysManager.sendText(instRow.id, digits, text);
+      return {
+        ...multiRes,
+        sent: Boolean(multiRes?.sent),
+        sentViaWhatsApp: Boolean(multiRes?.sent),
+        waId: multiRes?.messageId || null,
+        provider: 'baileys',
+        official: false,
+      };
+    }
+  }
+
   const provider = getActiveWhatsAppProvider();
 
   if (provider === 'meta') {

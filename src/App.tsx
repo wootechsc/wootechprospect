@@ -839,11 +839,24 @@ export default function App() {
     if (selectedContactId) loadMessages(selectedContactId);
   }, [selectedContactId]);
 
-  // Conversas ao vivo: com a aba Conversas aberta, busca mensagens e lista de contatos a cada 4 s
-  // (e na hora em que a janela volta ao foco). Antes só atualizava com F5.
+  // Conversas ao vivo: com a aba Conversas aberta, busca mensagens, contatos e instâncias conectadas
+  // (imediatamente ao abrir a aba e a cada 4 s). Antes só atualizava com F5.
   useEffect(() => {
     if (tab !== 'inbox' || !authUser) return;
     let busy = false;
+    const refreshInstances = async () => {
+      try {
+        const ir = await fetch('/api/saas/whatsapp/instances', { credentials: 'include' });
+        if (!ir.ok) return;
+        const ij = await ir.json().catch(() => ({}));
+        const list = Array.isArray(ij?.instances) ? ij.instances : [];
+        setWaInstances(list);
+        const connected = list.filter((i: any) => i.status === 'CONNECTED');
+        if (connected.length > 0) {
+          setSelectedWaInstanceId((cur) => (connected.some((i: any) => i.id === cur) ? cur : connected[0].id));
+        }
+      } catch {}
+    };
     const tick = async () => {
       if (busy || document.visibilityState !== 'visible') return;
       busy = true;
@@ -868,8 +881,15 @@ export default function App() {
         busy = false;
       }
     };
+    refreshInstances();
+    tick();
     const iv = setInterval(tick, 4000);
-    const onVisible = () => document.visibilityState === 'visible' && tick();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        refreshInstances();
+        tick();
+      }
+    };
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('focus', onVisible);
     return () => {

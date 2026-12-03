@@ -139,6 +139,26 @@ export function releaseSessionLease({ instanceId, workerId }) {
   return { released: true };
 }
 
+function unwrapBaileysMessage(message) {
+  let cur = message;
+  for (let i = 0; i < 6 && cur && typeof cur === 'object'; i += 1) {
+    const next =
+      cur.deviceSentMessage?.message ||
+      cur.ephemeralMessage?.message ||
+      cur.viewOnceMessage?.message ||
+      cur.viewOnceMessageV2?.message ||
+      cur.viewOnceMessageV2Extension?.message ||
+      cur.documentWithCaptionMessage?.message ||
+      cur.editedMessage?.message?.protocolMessage?.editedMessage ||
+      cur.editedMessage?.message ||
+      cur.protocolMessage?.editedMessage ||
+      null;
+    if (!next || next === cur) break;
+    cur = next;
+  }
+  return cur;
+}
+
 export class BaileysSessionManager {
   constructor({ workerId = `baileys_${os.hostname()}_${process.pid}`, sessionsRoot = SESSIONS_ROOT, onNormalizedMessage = null, onStatusChange = null } = {}) {
     this.workerId = workerId;
@@ -295,7 +315,7 @@ export class BaileysSessionManager {
         version,
         auth: state,
         printQRInTerminal: false,
-        logger: pino({ level: 'silent' }),
+        logger: pino({ level: 'error' }),
         browser: ['ZapFlow SaaS', 'Chrome', '2.0.0'],
         syncFullHistory: false,
       });
@@ -387,21 +407,17 @@ export class BaileysSessionManager {
       sock.ev.on('messages.upsert', async ({ messages, type }) => {
         if (type !== 'notify' && type !== 'append') return;
         for (const m of messages) {
-          if (!m.message) continue;
-          const remoteJid = m.key.remoteJid || '';
-          if (!remoteJid || remoteJid.endsWith('@g.us') || remoteJid === 'status@broadcast') continue;
-
-          // Unwrap ephemeral / viewOnce / deviceSent / edited message containers used by modern WhatsApp clients
-          let rawMsg =
-            m.message.deviceSentMessage?.message ||
-            m.message.ephemeralMessage?.message ||
-            m.message.viewOnceMessage?.message ||
-            m.message.viewOnceMessageV2?.message ||
-            m.message.documentWithCaptionMessage?.message ||
-            m.message;
-          if (rawMsg.editedMessage?.message?.protocolMessage?.editedMessage) {
-            rawMsg = rawMsg.editedMessage.message.protocolMessage.editedMessage;
+          const remoteJid = m.key?.remoteJid || '';
+          if (!remoteJid || remoteJid.endsWith('@g.us') || remoteJid === 'status@broadcast' || remoteJid.endsWith('@newsletter')) continue;
+          if (!m.message) {
+            if (!m.messageStubType) {
+              console.warn(`[baileys-multi] ${instanceId} upsert (${type}) sem conteúdo decifrado para ${remoteJid} (id=${m.key?.id || '?'})`);
+            }
+            continue;
           }
+
+          // Unwrap nested ephemeral / viewOnce / deviceSent / edited message containers used by modern WhatsApp clients
+          const rawMsg = unwrapBaileysMessage(m.message) || m.message;
 
           const knownPn = remoteJid.endsWith('@lid') && !m.key.senderPn
             ? resolvePhoneFromInstanceJid(tenantId, instanceId, remoteJid)
@@ -602,7 +618,14 @@ async function deliverToInbox(msg, { rawMessage } = {}) {
 
   if (msg.direction === 'outbound') {
     // Resposta digitada no celular: entra na conversa de quem já é contato.
-    if (hasText) recordOutgoingFromPhone({ phone: msg.phone, text, waId: msg.providerMessageId });
+    if (hasText) {
+      const out = recordOutgoingFromPhone({ phone: msg.phone, text, waId: msg.providerMessageId });
+      if (out?.messageId) {
+        console.log(`[baileys-multi] ${instanceId} CELULAR -> ${msg.phone}: ${text.slice(0, 60)}`);
+      } else if (out?.ignored) {
+        console.log(`[baileys-multi] ${instanceId} IGNORADO outbound -> ${msg.phone} (contato ainda não cadastrado no CRM)`);
+      }
+    }
     return;
   }
   const rawType = msg.metadata?.rawType;
@@ -610,7 +633,10 @@ async function deliverToInbox(msg, { rawMessage } = {}) {
     const ts = Number(msg.metadata?.messageTimestamp || 0);
     const ageSec = ts > 0 ? Math.floor(Date.now() / 1000) - ts : Infinity;
     // Aceita 'append' apenas se for mensagem recente (últimos 3 minutos) para não reimportar histórico antigo
-    if (rawType !== 'append' || ageSec > 180) return;
+    if (rawType !== 'append' || ageSec > 180) {
+      console.log(`[baileys-multi] ${instanceId} IGNORADO ${rawType} de ${msg.phone} (idade=${Number.isFinite(ageSec) ? `${ageSec}s` : 'desconhecida'})`);
+      return;
+    }
   }
 
   console.log(`[baileys-multi] ${instanceId} RECEBIDO <- ${msg.phone} (${msg.contactName}): ${text.slice(0, 60)}`);

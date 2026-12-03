@@ -26,6 +26,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import './saas.css';
+import { emitZapFlowSync } from '../../lib/liveSync';
 
 interface InstanceItem {
   id: string;
@@ -305,6 +306,7 @@ export function WhatsAppInstancesHub({ openNewSignal = 0, availableAgents = [] }
         if (json.status === 'CONNECTED') {
           setQrModal(null);
           setFeedback(`Instância "${qrModal.name}" conectada com sucesso!`);
+          emitZapFlowSync(['connections']);
           loadAll();
           return;
         }
@@ -526,6 +528,7 @@ export function WhatsAppInstancesHub({ openNewSignal = 0, availableAgents = [] }
       if (json.instance?.status === 'CONNECTED') {
         setQrModal(null);
         setFeedback(`Instância "${inst.name}" conectada!`);
+        emitZapFlowSync(['connections']);
       } else if (inst.provider === 'baileys' || inst.provider === 'waha') {
         setQrModal({
           id: inst.id,
@@ -582,6 +585,7 @@ export function WhatsAppInstancesHub({ openNewSignal = 0, availableAgents = [] }
       setError(j?.error || 'Falha ao desconectar.');
     } else {
       setFeedback(`Instância "${inst.name}" desconectada.`);
+      emitZapFlowSync(['connections']);
       await loadAll();
     }
   }
