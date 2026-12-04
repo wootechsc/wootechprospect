@@ -25,6 +25,7 @@ services:
       - wootech_internal
     environment:
       NODE_ENV: production
+      STORAGE_BACKEND: postgres
       HOST: 0.0.0.0
       PORT: 4180
       APP_URL: https://wooprospect.wootech.com.br
@@ -80,6 +81,7 @@ services:
       - wootech_internal
     environment:
       NODE_ENV: production
+      STORAGE_BACKEND: postgres
       DATABASE_URL: ${DATABASE_URL}
       PG_SSL: "true"
       SUPABASE_URL: ${SUPABASE_URL}

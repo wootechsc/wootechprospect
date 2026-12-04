@@ -32,6 +32,7 @@ services:
       - saas_internal
     environment:
       NODE_ENV: production
+      STORAGE_BACKEND: postgres
       PORT: 4180
       APP_URL: https://${APP_DOMAIN}
       TRUST_PROXY: "loopback, linklocal, uniquelocal"
