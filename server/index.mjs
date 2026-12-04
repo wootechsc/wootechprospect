@@ -36,9 +36,10 @@ import {
 } from './ai.mjs';
 import { AGENT_TEMPLATE_CATEGORIES, listAgentTemplates, getAgentTemplate } from './agent-templates.mjs';
 import { NICHE_PACKS, queryDataJudProcess, auditLeadWebsite, runNutriAssessment } from './packs.mjs';
-import { connectWhatsApp, disconnectWhatsApp, resumeSavedSession, sendWhatsAppAudio } from './baileys.mjs';
+import { connectWhatsApp, disconnectWhatsApp, resumeSavedSession } from './baileys.mjs';
 import {
   sendWhatsAppTextUnified as sendWhatsAppText,
+  sendWhatsAppAudioUnified as sendWhatsAppAudio,
   getWhatsAppStatusUnified as getWhatsAppStatus,
   registerWhatsAppWebhookRoutes,
   getActiveWhatsAppProvider,
@@ -1100,7 +1101,7 @@ app.post('/api/contacts/:id/send-audio', async (req, res) => {
   const synth = await synthesizeSpeech({ text, voiceId });
   if (!synth.ok) return res.status(400).json(synth);
 
-  const wa = await sendWhatsAppAudio(contact.phone, synth.filePath);
+  const wa = await sendWhatsAppAudio(contact.phone, synth.filePath, { instanceId: req.body?.instanceId || undefined });
   const now = new Date().toISOString();
   const mid = uid('msg');
   db.prepare(
@@ -1208,7 +1209,7 @@ app.post('/api/contacts/:id/audio-upload', async (req, res) => {
   const audioUrl = `/api/audio/${file}`;
   const now = new Date().toISOString();
   const sender = mode === 'simulate_client' ? 'client' : 'human';
-  const wa = sender === 'human' ? await sendWhatsAppAudio(contact.phone, full) : { sent: false };
+  const wa = sender === 'human' ? await sendWhatsAppAudio(contact.phone, full, { instanceId: req.body?.instanceId || undefined }) : { sent: false };
   const mid = uid('msg');
   const meta = { audioUrl, provider: 'microfone', voice: 'Sua voz', transcription: 'Áudio gravado no microfone', wa };
   db.prepare('INSERT INTO messages (id, contact_id, sender, agent_name, body, meta_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(

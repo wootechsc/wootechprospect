@@ -503,7 +503,7 @@ export default function App() {
         const r = await fetch(`/api/contacts/${selectedContactId}/audio-upload`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ dataUrl, mode: sendMode }),
+          body: JSON.stringify({ dataUrl, mode: sendMode, instanceId: selectedWaInstanceId || undefined }),
         });
         const out = await r.json();
         if (out.ok) {
@@ -935,7 +935,7 @@ export default function App() {
   }, [data, contactSearch]);
 
   const handleSendAudio = async () => {
-    if (!selectedContact || !composerText.trim()) {
+    if (sendingAudio || !selectedContact || !composerText.trim()) {
       showToast('Digite o texto da mensagem para transformar em áudio');
       return;
     }
@@ -944,7 +944,7 @@ export default function App() {
       const res = await fetch(`/api/contacts/${selectedContact.id}/send-audio`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: composerText, voiceId: voiceDefault }),
+        body: JSON.stringify({ text: composerText, voiceId: voiceDefault, instanceId: selectedWaInstanceId || undefined }),
       });
       const out = await res.json();
       if (!res.ok || !out.ok) {

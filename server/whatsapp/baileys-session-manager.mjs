@@ -589,6 +589,24 @@ export class BaileysSessionManager {
     return { sent: true, provider: 'baileys', instanceId, official: false, messageId: msgId, jid };
   }
 
+  async sendAudio(instanceId, phone, filePath, { mimetype = 'audio/mpeg', ptt = true } = {}) {
+    const ctx = this.sessions.get(instanceId);
+    if (!ctx || !ctx.sock || ctx.status !== 'CONNECTED') {
+      return { sent: false, provider: 'baileys', instanceId, reason: 'Instância Baileys não conectada.' };
+    }
+    const jid = await this._resolveTargetJid(ctx, instanceId, phone);
+    if (!jid) {
+      return { sent: false, provider: 'baileys', instanceId, reason: `Número ${phone} não possui WhatsApp ativo.` };
+    }
+    const result = await ctx.sock.sendMessage(jid, { audio: fs.readFileSync(filePath), mimetype, ptt });
+    const msgId = result?.key?.id || null;
+    if (msgId) {
+      ctx.sentIds.add(msgId);
+      if (ctx.sentIds.size > 1000) ctx.sentIds.delete(ctx.sentIds.values().next().value);
+    }
+    return { sent: true, provider: 'baileys', instanceId, official: false, messageId: msgId, jid };
+  }
+
   async gracefulShutdown() {
     for (const instanceId of Array.from(this.sessions.keys())) {
       await this.stopSession(instanceId, { clearAuth: false });

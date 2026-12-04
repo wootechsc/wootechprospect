@@ -278,8 +278,9 @@ export async function handleInboundMessage({ phone, name, text, waId, send, meta
       "INSERT INTO messages (id, contact_id, sender, agent_name, body, meta_json, created_at) VALUES (?, ?, 'ai', 'Resposta automática', ?, ?, ?)"
     ).run(ruleMsgId, contact.id, rule.text, JSON.stringify({ automatica: true, regra: rule.kind }), new Date().toISOString());
     recordSendResult(ruleMsgId, await sendSafely(send, rule.text));
-    // Boas-vindas não bloqueia a IA; palavra-chave e fora do horário sim.
-    if (rule.kind !== 'boas-vindas') return { contactId: contact.id, rule };
+    // Uma mensagem recebida deve gerar no máximo uma resposta automática.
+    // Antes a boas-vindas era enviada e, na sequência, a IA respondia ao mesmo texto.
+    return { contactId: contact.id, rule };
   }
 
   const cfg = getAutoReplyConfig();

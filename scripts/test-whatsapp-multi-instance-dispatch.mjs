@@ -16,7 +16,7 @@ if (process.env.NODE_ENV !== 'test' || process.env.ZAPFLOW_TEST_MEMORY !== '1') 
 const { db, setSetting } = await import('../server/db.mjs');
 await import('../server/whatsapp/provider-manager.mjs');
 const { BaileysSessionManager, defaultBaileysManager } = await import('../server/whatsapp/baileys-session-manager.mjs');
-const { sendWhatsAppTextUnified } = await import('../server/whatsapp-dispatcher.mjs');
+const { sendWhatsAppTextUnified, sendWhatsAppAudioUnified } = await import('../server/whatsapp-dispatcher.mjs');
 
 // 1. Roteamento por instanceId explícita mesmo com provedor legado ativo
 setSetting('garimpo_connections', { active: { whatsapp: 'waha' }, providers: {} });
@@ -52,6 +52,14 @@ try {
   assert.equal(sentCalls.length, 1);
   assert.equal(sentCalls[0].jid, '5548988003260@s.whatsapp.net');
   assert.deepEqual(sentCalls[0].content, { text: 'oi' });
+  const audioDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zapflow-audio-'));
+  const audioFile = path.join(audioDir, 'test.mp3');
+  fs.writeFileSync(audioFile, Buffer.from('fake-audio'));
+  const audioRes = await sendWhatsAppAudioUnified('5548988003260', audioFile, { instanceId: instId });
+  assert.equal(audioRes.sent, true, 'áudio deve usar a instância multi-sessão selecionada');
+  assert.equal(sentCalls.length, 2);
+  assert.equal(sentCalls[1].content.mimetype, 'audio/mpeg');
+  fs.rmSync(audioDir, { recursive: true, force: true });
 } finally {
   defaultBaileysManager.sessions.delete(instId);
 }

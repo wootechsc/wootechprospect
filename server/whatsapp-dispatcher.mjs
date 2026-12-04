@@ -4,6 +4,22 @@ import { getDecryptedConnectionConfig } from './garimpo-system.mjs';
 import { sendWhatsAppText as sendBaileysText, getWhatsAppStatus } from './baileys.mjs';
 import { defaultBaileysManager } from './whatsapp/baileys-session-manager.mjs';
 
+export async function sendWhatsAppAudioUnified(phone, filePath, opts = {}) {
+  const digits = cleanDigits(phone);
+  if (!digits || !filePath) return { sent: false, sentViaWhatsApp: false, reason: 'Telefone ou áudio inválidos.' };
+  let target = null;
+  const active = defaultBaileysManager.listActiveSessions().filter((s) => s.status === 'CONNECTED');
+  if (opts.instanceId) target = active.find((s) => s.instanceId === opts.instanceId) || null;
+  if (!target) target = active[0] || null;
+  if (target) {
+    const result = await defaultBaileysManager.sendAudio(target.instanceId, digits, filePath, opts);
+    return { ...result, sent: Boolean(result.sent), sentViaWhatsApp: Boolean(result.sent), waId: result.messageId || null };
+  }
+  const { sendWhatsAppAudio: sendLegacyAudio } = await import('./baileys.mjs');
+  const result = await sendLegacyAudio(digits, filePath);
+  return { ...result, sent: Boolean(result.sentViaWhatsApp), provider: 'baileys' };
+}
+
 // Segredo do webhook: vai na URL cadastrada no gateway (?token=) ou no header X-ZapFlow-Token.
 // Sem ele (ou sem a assinatura da Meta), qualquer um que alcançasse o servidor injetava mensagens
 // e fazia o número conectado responder para qualquer telefone.
