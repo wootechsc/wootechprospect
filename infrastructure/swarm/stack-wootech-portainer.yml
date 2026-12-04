@@ -68,7 +68,8 @@ services:
         - "traefik.http.routers.wooprospect.rule=Host(`wooprospect.wootech.com.br`)"
         - "traefik.http.routers.wooprospect.entrypoints=websecure"
         - "traefik.http.routers.wooprospect.tls=true"
-        - "traefik.http.routers.wooprospect.tls.certresolver=letsencryptresolver"
+        - "traefik.http.routers.wooprospect.tls.certresolver=letsencrypt"
+        - "traefik.http.routers.wooprospect.service=wooprospect"
         - "traefik.http.services.wooprospect.loadbalancer.server.port=4180"
 
   wootech-waha:
@@ -77,7 +78,8 @@ services:
       - wootech_internal
     environment:
       WAHA_API_KEY: ${WAHA_API_KEY}
-      WHATSAPP_DEFAULT_ENGINE: WEBJS
+      WAHA_API_KEY_EXCLUDE_PATH: ping,health
+      WHATSAPP_DEFAULT_ENGINE: NOWEB
       WAHA_PRINT_QR: "false"
       WHATSAPP_HOOK_EVENTS: "message,message.ack,session.status"
     volumes:
