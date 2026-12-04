@@ -14,7 +14,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
-import { getPgPool, closePgPool } from '../packages/database/pg-pool.mjs';
+import { getPgPool, closePgPool, healthcheck } from '../packages/database/pg-pool.mjs';
+import { recordMigration, verifySchema, getAppliedMigrations } from '../packages/database/schema-versioning.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -47,24 +48,22 @@ async function run() {
   const client = await pool.connect();
 
   try {
-    console.log('1/4 Aplicando schema principal (packages/database/schema.sql)...');
+    console.log('1/5 Aplicando schema principal (packages/database/schema.sql)...');
     const schemaSql = fs.readFileSync(path.join(ROOT, 'packages', 'database', 'schema.sql'), 'utf8');
     await client.query(schemaSql);
 
-    console.log('2/4 Aplicando schema operacional (packages/database/schema-operational.sql)...');
+    console.log('2/5 Aplicando schema operacional (packages/database/schema-operational.sql)...');
     const opSchemaSql = fs.readFileSync(path.join(ROOT, 'packages', 'database', 'schema-operational.sql'), 'utf8');
     await client.query(opSchemaSql);
 
-    console.log('3/4 Aplicando Row-Level Security (packages/database/rls.sql)...');
+    // RLS is applied AFTER the data migration: FORCE RLS also applies to the
+    // table owner, so inserting legacy rows under RLS would be denied unless a
+    // tenant context is bound for every row. Applying it last keeps migration
+    // deterministic and idempotent.
     const rlsSql = fs.readFileSync(path.join(ROOT, 'packages', 'database', 'rls.sql'), 'utf8');
-    try {
-      await client.query(rlsSql);
-    } catch (err) {
-      console.warn('Aviso ao aplicar rls.sql completo:', err.message);
-    }
 
     if (fs.existsSync(SQLITE_PATH)) {
-      console.log('4/4 Migrando dados locais de data/crm.sqlite para Supabase PostgreSQL...');
+      console.log('3/5 Migrando dados locais de data/crm.sqlite para Supabase PostgreSQL...');
       const sqlite = new DatabaseSync(SQLITE_PATH, { readOnly: true });
       const existingTables = new Set(
         sqlite.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((r) => r.name)
@@ -174,11 +173,16 @@ async function run() {
 
       // Users (auth_users -> users + tenant_memberships)
       for (const u of safeAll('auth_users')) {
-        const pRole = ['mega_admin', 'reseller_admin', 'user'].includes(u.platform_role) ? u.platform_role : 'user';
+        const rawRole = u.platform_role || u.role;
+        const pRole = ['mega_admin', 'reseller_admin', 'user'].includes(rawRole)
+          ? rawRole
+          : rawRole === 'admin'
+            ? 'mega_admin'
+            : 'user';
         await client.query(
           `INSERT INTO users (id, name, email, password_hash, platform_role, reseller_id, status, created_at, updated_at)
            VALUES ($1,$2,$3,$4,$5,$6,'active',$7,$8)
-           ON CONFLICT (email) DO NOTHING`,
+           ON CONFLICT (email) DO UPDATE SET platform_role = EXCLUDED.platform_role`,
           [
             u.id,
             u.name,
@@ -353,7 +357,7 @@ async function run() {
         );
       }
 
-      // Settings -> tenant_settings
+      // Settings -> tenant_settings + global app_settings (auth/platform)
       for (const s of safeAll('settings')) {
         const val = safeJsonParse(s.value, { raw: s.value });
         await client.query(
@@ -361,6 +365,47 @@ async function run() {
            VALUES ($1,$2,$3::jsonb)
            ON CONFLICT (tenant_id, key) DO NOTHING`,
           [defaultTenantId, s.key, JSON.stringify(val)]
+        );
+        await client.query(
+          `INSERT INTO app_settings (key, value_json, updated_at)
+           VALUES ($1,$2::jsonb,NOW())
+           ON CONFLICT (key) DO UPDATE SET value_json = EXCLUDED.value_json, updated_at = NOW()`,
+          [s.key, JSON.stringify(val)]
+        );
+      }
+
+      // Global auth audit, legacy API keys and tracking sites (used before tenant context)
+      for (const a of safeAll('auth_audit_log')) {
+        await client.query(
+          `INSERT INTO auth_audit_log (id, event, email, ip, user_agent, detail, created_at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (id) DO NOTHING`,
+          [a.id, a.event, a.email || null, a.ip || null, a.user_agent || null, a.detail || null, a.created_at || new Date().toISOString()]
+        );
+      }
+      for (const k of safeAll('api_keys')) {
+        await client.query(
+          `INSERT INTO api_keys (id, name, prefix, key_hash, active, last_used_at, created_at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (id) DO NOTHING`,
+          [k.id, k.name || 'API key', k.prefix || '', k.key_hash, k.active !== 0, k.last_used_at || null, k.created_at || new Date().toISOString()]
+        );
+      }
+      for (const s of safeAll('tracking_sites')) {
+        const allowedForms = safeJsonParse(s.allowed_forms_json, []);
+        await client.query(
+          `INSERT INTO tracking_sites (id, name, domain, public_key, allowed_origins, allowed_forms_json, consent_mode, active, last_event_at, created_at)
+           VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9,$10) ON CONFLICT (id) DO NOTHING`,
+          [
+            s.id,
+            s.name || s.domain || 'Site',
+            s.domain || '',
+            s.public_key,
+            s.allowed_origins || '*',
+            JSON.stringify(allowedForms),
+            Number(s.consent_mode || 1),
+            s.active !== 0,
+            s.last_event_at || null,
+            s.created_at || new Date().toISOString(),
+          ]
         );
       }
 
@@ -514,9 +559,11 @@ async function run() {
       await client.query('COMMIT');
       sqlite.close();
     } else {
-      console.log('4/4 Banco SQLite local não encontrado; apenas schemas criados no PostgreSQL.');
+      console.log('3/5 Banco SQLite local não encontrado; apenas schemas criados no PostgreSQL.');
     }
 
+    // Counts must be captured BEFORE RLS is enforced: tenant-scoped tables return
+    // nothing without app.current_tenant_id, so a post-RLS count would be wrong.
     const tblRes = await client.query(
       `SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename`
     );
@@ -526,8 +573,61 @@ async function run() {
       counts[checkTbl] = r.rows[0].c;
     }
 
+    console.log('4/5 Aplicando Row-Level Security (packages/database/rls.sql)...');
+    try {
+      await client.query(rlsSql);
+    } catch (err) {
+      console.warn('Aviso ao aplicar rls.sql completo:', err.message);
+    }
+
+    console.log('5/5 Registrando versões de schema (schema_migrations)...');
+    await recordMigration(client, {
+      version: '001_core_schema',
+      description: 'SaaS core schema (tenancy, auth, billing, whatsapp, CRM, RAG)',
+      sql: schemaSql,
+    });
+    await recordMigration(client, {
+      version: '002_operational_schema',
+      description: 'Operational CRM, catalog, finance, tracking',
+      sql: opSchemaSql,
+    });
+    await recordMigration(client, {
+      version: '003_rls_policies',
+      description: 'Row-level security policies and helpers',
+      sql: rlsSql,
+    });
+
+    const requiredTables = [
+      'tenants',
+      'users',
+      'sessions',
+      'app_settings',
+      'auth_audit_log',
+      'api_keys',
+      'tracking_sites',
+      'tenant_memberships',
+      'tenant_settings',
+      'whatsapp_instances',
+      'whatsapp_session_leases',
+      'contacts',
+      'conversations',
+      'conversation_notes',
+      'messages',
+      'products',
+      'fin_entries',
+      'schema_migrations',
+    ];
+    const schemaCheck = await verifySchema(client, requiredTables);
+    if (!schemaCheck.ok) {
+      throw new Error(`Schema incompleto. Tabelas ausentes: ${schemaCheck.missing.join(', ')}`);
+    }
+    const appliedMigrations = await getAppliedMigrations(client);
+    const health = await healthcheck();
+
     console.log('\n✅ Banco de dados completo aplicado no Supabase PostgreSQL!');
     console.log(`Total de tabelas no schema public: ${tblRes.rows.length}`);
+    console.log(`Migrações registradas: ${appliedMigrations.map((m) => m.version).join(', ')}`);
+    console.log(`Healthcheck PostgreSQL: ${health.ok ? 'OK' : 'FALHOU'} (${health.latencyMs}ms)`);
     console.log('Contagem de registros sincronizados:', JSON.stringify(counts, null, 2));
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});

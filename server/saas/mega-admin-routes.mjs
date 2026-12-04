@@ -99,10 +99,10 @@ export function registerMegaAdminRoutes(app) {
     res.json({ ok: true, tenants: rows });
   });
 
-  app.post('/api/saas/mega/tenants', onlyMega, (req, res) => {
+  app.post('/api/saas/mega/tenants', onlyMega, async (req, res) => {
     try {
       const { name, slug, segment, resellerId, planId = 'plan_pro', billingCycle = 'monthly' } = req.body || {};
-      const tenant = createTenant({ name, slug, segment, resellerId: resellerId || null, status: 'active' });
+      const tenant = await createTenant({ name, slug, segment, resellerId: resellerId || null, status: 'active' });
       const sub = createSubscriptionForTenant({ tenantId: tenant.id, planId, billingCycle, status: 'active' });
       logSaasAudit({
         tenantId: tenant.id,
@@ -119,8 +119,8 @@ export function registerMegaAdminRoutes(app) {
     }
   });
 
-  app.post('/api/saas/mega/tenants/:id/suspend', onlyMega, (req, res) => {
-    const tenant = getTenantById(req.params.id);
+  app.post('/api/saas/mega/tenants/:id/suspend', onlyMega, async (req, res) => {
+    const tenant = await getTenantById(req.params.id);
     if (!tenant) return res.status(404).json({ error: 'Empresa não encontrada.' });
     const now = new Date().toISOString();
     db.prepare("UPDATE tenants SET status = 'suspended', updated_at = ? WHERE id = ?").run(now, tenant.id);
@@ -134,11 +134,11 @@ export function registerMegaAdminRoutes(app) {
       ip: req.ip,
       metadata: { reason: req.body?.reason || 'Suspensão administrativa' },
     });
-    res.json({ ok: true, tenant: getTenantById(tenant.id) });
+    res.json({ ok: true, tenant: await getTenantById(tenant.id) });
   });
 
-  app.post('/api/saas/mega/tenants/:id/reactivate', onlyMega, (req, res) => {
-    const tenant = getTenantById(req.params.id);
+  app.post('/api/saas/mega/tenants/:id/reactivate', onlyMega, async (req, res) => {
+    const tenant = await getTenantById(req.params.id);
     if (!tenant) return res.status(404).json({ error: 'Empresa não encontrada.' });
     const now = new Date().toISOString();
     db.prepare("UPDATE tenants SET status = 'active', updated_at = ? WHERE id = ?").run(now, tenant.id);
@@ -151,11 +151,11 @@ export function registerMegaAdminRoutes(app) {
       resourceId: tenant.id,
       ip: req.ip,
     });
-    res.json({ ok: true, tenant: getTenantById(tenant.id) });
+    res.json({ ok: true, tenant: await getTenantById(tenant.id) });
   });
 
-  app.put('/api/saas/mega/tenants/:id/limits', onlyMega, (req, res) => {
-    const tenant = getTenantById(req.params.id);
+  app.put('/api/saas/mega/tenants/:id/limits', onlyMega, async (req, res) => {
+    const tenant = await getTenantById(req.params.id);
     if (!tenant) return res.status(404).json({ error: 'Empresa não encontrada.' });
     const limits = req.body?.limits || {};
     const now = new Date().toISOString();
@@ -239,12 +239,12 @@ export function registerMegaAdminRoutes(app) {
   });
 
   // Temporary audited administrative support access (never silent/unrestricted)
-  app.post('/api/saas/mega/support-access', onlyMega, (req, res) => {
+  app.post('/api/saas/mega/support-access', onlyMega, async (req, res) => {
     const { targetTenantId, justification, durationMinutes = 30 } = req.body || {};
     if (!targetTenantId || !String(justification || '').trim()) {
       return res.status(400).json({ error: 'targetTenantId e justificativa são obrigatórios.' });
     }
-    const tenant = getTenantById(targetTenantId);
+    const tenant = await getTenantById(targetTenantId);
     if (!tenant) return res.status(404).json({ error: 'Empresa não encontrada.' });
     const ttlMin = Math.max(5, Math.min(120, Number(durationMinutes) || 30));
     const now = new Date();

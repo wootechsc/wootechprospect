@@ -260,7 +260,7 @@ export function migrateLegacyFinanceToV3() {
     const isPaid = o.payment_status === 'paid' || Boolean(o.paid_at);
     const paidCents = isPaid ? Math.max(0, amountCents - refundedCents) : 0;
     const status = refundedCents >= amountCents && amountCents > 0 ? 'refunded' : isPaid ? 'paid' : 'pending';
-    const dt = String(o.created_at || now).slice(0, 10);
+    const dt = operationDate(o.created_at || now);
     db.prepare(
       `INSERT INTO fin_entries
        (id, entry_type, status, title, description, category_id, category_name, cost_type, account_id, contact_id, order_id, origin_type, origin_ref_id,
@@ -291,7 +291,7 @@ export function migrateLegacyFinanceToV3() {
     const exists = db.prepare("SELECT id FROM fin_entries WHERE origin_type = 'legacy_expense' AND origin_ref_id = ?").get(e.id);
     if (exists) continue;
     const amountCents = toCents(e.amount || 0);
-    const dt = String(e.created_at || now).slice(0, 10);
+    const dt = operationDate(e.created_at || now);
     db.prepare(
       `INSERT INTO fin_entries
        (id, entry_type, status, title, description, category_name, cost_type, account_id, origin_type, origin_ref_id,
@@ -330,7 +330,7 @@ export function syncOrderToFinance(order) {
     );
     return existing.id;
   }
-  const dt = String(order.created_at || now).slice(0, 10);
+  const dt = operationDate(order.created_at || now);
   const id = uid('fent');
   db.prepare(
     `INSERT INTO fin_entries
@@ -362,7 +362,7 @@ export function syncLegacyExpenseToFinance(exp) {
   const exists = db.prepare("SELECT id FROM fin_entries WHERE origin_type = 'legacy_expense' AND origin_ref_id = ?").get(exp.id);
   if (exists) return exists.id;
   const now = new Date().toISOString();
-  const dt = String(exp.created_at || now).slice(0, 10);
+  const dt = operationDate(exp.created_at || now);
   const amountCents = toCents(exp.amount || 0);
   const id = uid('fent');
   db.prepare(
@@ -409,8 +409,8 @@ export function createFinancialEntry(payload = {}, { actor = 'owner' } = {}) {
 
   const now = new Date().toISOString();
   const today = localDate();
-  const baseCompetence = String(payload.competence_date || today).slice(0, 10);
-  const baseDue = String(payload.due_date || baseCompetence).slice(0, 10);
+  const baseCompetence = operationDate(payload.competence_date || today);
+  const baseDue = operationDate(payload.due_date || baseCompetence);
   const accountId = payload.account_id || 'acc_main';
 
   // Deduplicação por origem explícita (ex.: campanha/contrato já lançado)
@@ -615,7 +615,7 @@ export function createAccountTransfer({ fromAccountId, toAccountId, amount, amou
   if (cents <= 0) throw new Error('Valor da transferência deve ser maior que zero.');
 
   const now = new Date().toISOString();
-  const dt = String(date || now).slice(0, 10);
+  const dt = operationDate(date || now);
   const groupId = uid('trf');
   const outId = uid('fent');
   const inId = uid('fent');
@@ -1171,7 +1171,7 @@ export function computeFinancialOverview({ days = 30, period = 'monthly' } = {})
   const bucketKey = (d) => (period === 'monthly' && win > 45 ? d.slice(0, 7) : d);
   for (const e of entries) {
     if (!['income', 'expense'].includes(e.entry_type)) continue;
-    const d = e.paid_at ? String(e.paid_at).slice(0, 10) : e.due_date;
+    const d = e.paid_at ? operationDate(e.paid_at) : e.due_date;
     if (d < sinceDate || d > futureDate) continue;
     const k = bucketKey(d);
     const cur = seriesMap.get(k) || { date: k, realizedIn: 0, realizedOut: 0, forecastIn: 0, forecastOut: 0 };
@@ -1298,6 +1298,20 @@ function parseBrMoney(raw) {
   const num = Number(normalized);
   if (!Number.isFinite(num)) return null;
   return neg ? -Math.abs(num) : num;
+}
+
+/**
+ * Date in the operation timezone. Timestamps must NOT use
+ * `toISOString().slice(0,10)` (UTC): after 21h in São Paulo that yields
+ * tomorrow and the entry falls outside the competence window. Date-only
+ * strings are already local and returned unchanged.
+ */
+function operationDate(value) {
+  if (!value) return localDate();
+  const s = String(value).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? localDate() : localDate(d);
 }
 
 function parseDateIso(raw) {

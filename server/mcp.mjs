@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
-import { db, getSetting, uid } from './db.mjs';
+import { db, uid } from './db.mjs';
+import { getAppSetting } from './auth-store.mjs';
 import { generateProposalForContact } from './ai.mjs';
 import { queryDataJudProcess, auditLeadWebsite } from './packs.mjs';
 import { sendWhatsAppText } from './baileys.mjs';
@@ -92,13 +93,13 @@ export const MCP_TOOLS = [
 ];
 
 export async function handleMcpRequest(req, res) {
-  const token = String(getSetting('mcp_token', '') || '');
+  const token = String((await getAppSetting('mcp_token', '')) || '');
   const auth = String(req.headers.authorization || '');
   // Só pelo header: token na URL (?token=) fica gravado em log de proxy e no histórico.
   const provided = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
 
   // 1) Tenant-scoped MCP API key (strictly isolated to its own tenant_id!)
-  const tenantKey = verifyTenantApiKey(provided, 'mcp');
+  const tenantKey = await verifyTenantApiKey(provided, 'mcp');
   // 2) Legacy single-tenant MCP token (scoped to DEFAULT_TENANT_ID)
   const legacyValid =
     !tenantKey &&

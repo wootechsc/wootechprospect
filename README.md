@@ -145,7 +145,7 @@ O financeiro separa valores recebidos, faturados, em aberto e despesas pagas. O 
 
 - **Interface:** React 19, TypeScript, Vite e `@xyflow/react`.
 - **Servidor:** Node.js, Express 5 e módulos ES.
-- **Persistência:** SQLite local, com inicialização e evolução das tabelas pelo servidor.
+- **Persistência:** PostgreSQL/Supabase como fonte única (RLS multi-tenant, pool transacional e migrações versionadas). SQLite permanece apenas como backend local/legado de testes.
 - **Integrações:** Baileys, Meta WhatsApp Cloud API, Google Calendar API, provedores BYOK, APIs públicas e endpoint MCP JSON-RPC.
 
 ## Requisitos
@@ -188,7 +188,7 @@ Abra <http://127.0.0.1:4180>. Para parar e iniciar de novo: `docker stop zapflow
 
 **No Dokploy:** crie um serviço do tipo **Application**, escolha **GitHub** como fonte e informe `https://github.com/matheusmongarde/zapflow`. O Dokploy acha o `Dockerfile` sozinho. Coloque a porta do container `4180`, ligue um domínio com HTTPS pelo proxy da plataforma e adicione um volume persistente com destino **`/app/data`**.
 
-- **`/app/data` é obrigatório:** é ali que ficam o banco (`crm.sqlite`), a chave de criptografia, a sessão do WhatsApp, configurações, uploads e áudios. Sem o volume, tudo some a cada deploy.
+- **`/app/data` é obrigatório:** é ali que ficam a chave de criptografia, a sessão do WhatsApp, uploads e áudios. O banco operacional fica no PostgreSQL (configure `DATABASE_URL` + `STORAGE_BACKEND=postgres`); `crm.sqlite` só existe como origem de migração/backends locais. Sem o volume, arquivos e sessão do WhatsApp somem a cada deploy.
 - **Crie sua conta logo depois do deploy.** Até existir a conta admin, quem abrir a URL primeiro consegue criá-la.
 - O container roda sem root (usuário `node`, UID 1000). Em bind mount, dê permissão de escrita para esse UID. Não monte volume em `/app` nem em `/app/server`.
 - Faça backup de `/app/data` antes de atualizar. Para atualizar, faça o redeploy mantendo o mesmo volume.
@@ -271,6 +271,12 @@ O WhatsApp precisa ser pareado com a sessão local. As credenciais OAuth e de pr
 | `npm run typecheck` | Verifica os tipos TypeScript sem emitir arquivos. |
 | `npm start` | Inicia o servidor Express e serve a aplicação. |
 | `npm test` | Roda todos os `scripts/test-*.mjs`, cada um isolado e com o banco em memória. |
+| `npm run db:setup` | Aplica schema, migra o SQLite legado, habilita RLS e registra as migrações no PostgreSQL. |
+| `npm run db:migrate:check` | Dry-run da migração: contagens, duplicados, órfãos, checksums e reconciliação. |
+| `npm run db:migrate:apply` | Gera/aplica a migração idempotente e grava o relatório de reconciliação. |
+| `npm run db:provision-role` | Cria/habilita o role `zapflow_app` (NOBYPASSRLS) usado pela aplicação em produção. |
+| `npm run db:test:live` | Valida RLS, migrações e repositórios contra o PostgreSQL real (ignora se `DATABASE_URL` faltar). |
+| `npm run db:test:auth` | Valida usuários, sessões, settings e auditoria de auth contra o PostgreSQL real (ignora se `DATABASE_URL` faltar). |
 
 Os testes de regressão são scripts independentes em `scripts/`. Para rodar um só:
 
@@ -281,7 +287,8 @@ NODE_ENV=test ZAPFLOW_TEST_MEMORY=1 node scripts/test-finance-3.0.mjs
 ## Estrutura do projeto
 
 ```text
-server/                 API, SQLite, regras de negócio e integrações
+server/                 API, regras de negócio e integrações
+packages/database/      Config de storage, pool PostgreSQL, schema/RLS e repositórios
 server/baileys.mjs      Conexão WhatsApp por QR Code
 server/inbound.mjs      Entrada de mensagens + respostas automáticas
 server/whatsapp-dispatcher.mjs  API oficial da Meta e webhook
@@ -289,7 +296,7 @@ server/intel/            Consulta, busca, memória, grafo e ferramentas
 src/                     Aplicação React e módulos visuais
 scripts/                 Auditorias, geração de corpus e testes isolados
 docs/                    Documentação específica da Consulta
-data/                    Banco local, configuração e arquivos gerados
+data/                    Chaves, sessão do WhatsApp, mídia e arquivos gerados (SQLite legado)
 dist/                    Build de produção da interface
 ```
 
@@ -297,8 +304,9 @@ dist/                    Build de produção da interface
 
 Ao instalar ou usar o ZapFlow você concorda com os [Termos de Uso](./TERMOS-DE-USO.md). Dentro do app eles ficam em `/termos-de-uso.html`.
 
-- O banco principal é `data/crm.sqlite`; a pasta `data/` também pode conter arquivos de mídia, auditorias e a chave local de criptografia.
-- Faça backup da pasta `data/` antes de atualizar ou migrar uma instalação que já tenha informações importantes.
+- O banco principal é o **PostgreSQL/Supabase** (`DATABASE_URL`). O `data/crm.sqlite` é apenas origem de migração e backend local de testes; veja [docs/migrations/MIGRATION.md](./docs/migrations/MIGRATION.md).
+- Use o role `zapflow_app` (NOBYPASSRLS) na aplicação e reserve o owner (`postgres`) para `db:setup`/migrações — sem isso o RLS não isola tenants.
+- Faça backup do PostgreSQL e da pasta `data/` (chave de criptografia, sessão do WhatsApp, mídia) antes de atualizar ou migrar uma instalação que já tenha informações importantes.
 - **Não publique nem inclua `data/`, bancos SQLite, arquivos de chave, tokens, credenciais ou sessões do WhatsApp em commits, pacotes ou capturas de tela.** A chave local deve permanecer junto da instalação protegida; perdê-la pode impedir a leitura de segredos previamente cifrados.
 - Configure integrações apenas com credenciais das contas autorizadas pelo responsável pela instalação.
 - O endpoint MCP usa um token gerenciado pelo ZapFlow. Trate-o como senha e não o compartilhe publicamente.

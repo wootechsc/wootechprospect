@@ -1,12 +1,27 @@
 import crypto from 'node:crypto';
 import { db, uid } from '../db.mjs';
+import { isPostgresBackend } from '../../packages/database/config.mjs';
+import {
+  DEFAULT_TENANT_ID as PG_DEFAULT_TENANT_ID,
+  ensureDefaultTenant as pgEnsureDefaultTenant,
+  logSaasAudit as pgLogSaasAudit,
+  createTenant as pgCreateTenant,
+  getTenantById as pgGetTenantById,
+  addTenantMembership as pgAddTenantMembership,
+  getUserMemberships as pgGetUserMemberships,
+  hasActiveSupportAccess as pgHasActiveSupportAccess,
+  resolveAuthorizedTenant as pgResolveAuthorizedTenant,
+  resolveVerifiedDomainBranding as pgResolveVerifiedDomainBranding,
+  createTenantApiKey as pgCreateTenantApiKey,
+  verifyTenantApiKey as pgVerifyTenantApiKey,
+} from '../../packages/database/postgres-repositories/tenancy-repository.mjs';
 
-export const DEFAULT_TENANT_ID = 'ten_default';
+export const DEFAULT_TENANT_ID = isPostgresBackend() ? PG_DEFAULT_TENANT_ID : 'ten_default';
 
 // ----------------------------------------------------------------------------
 // Initialize SaaS Multi-Tenant Schema in Runtime DB (idempotent & safe)
 // ----------------------------------------------------------------------------
-db.exec(`
+if (!isPostgresBackend()) db.exec(`
   CREATE TABLE IF NOT EXISTS resellers (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
@@ -207,14 +222,14 @@ const LEGACY_TENANT_TABLES = [
   'orders',
   'expenses',
 ];
-for (const tbl of LEGACY_TENANT_TABLES) {
+if (!isPostgresBackend()) for (const tbl of LEGACY_TENANT_TABLES) {
   try {
     db.exec(`ALTER TABLE ${tbl} ADD COLUMN tenant_id TEXT NOT NULL DEFAULT '${DEFAULT_TENANT_ID}'`);
   } catch {}
 }
 
 // Add SaaS role/status/MFA columns to auth_users safely
-for (const ddl of [
+if (!isPostgresBackend()) for (const ddl of [
   "ALTER TABLE auth_users ADD COLUMN platform_role TEXT NOT NULL DEFAULT 'user'",
   'ALTER TABLE auth_users ADD COLUMN reseller_id TEXT',
   "ALTER TABLE auth_users ADD COLUMN status TEXT NOT NULL DEFAULT 'active'",
@@ -227,7 +242,8 @@ for (const ddl of [
 }
 
 // Seed default legacy tenant
-export function ensureDefaultTenant() {
+export async function ensureDefaultTenant() {
+  if (isPostgresBackend()) return pgEnsureDefaultTenant();
   const existing = db.prepare('SELECT id FROM tenants WHERE id = ?').get(DEFAULT_TENANT_ID);
   if (!existing) {
     const now = new Date().toISOString();
@@ -252,7 +268,7 @@ export function ensureDefaultTenant() {
     );
   }
 }
-ensureDefaultTenant();
+if (!isPostgresBackend()) ensureDefaultTenant();
 
 // ----------------------------------------------------------------------------
 // Secret Redaction for Audit Logs (NEVER leak credentials into logs)
@@ -295,6 +311,10 @@ export function logSaasAudit({
   ip = null,
   metadata = {},
 }) {
+  if (isPostgresBackend()) {
+    pgLogSaasAudit({ tenantId, actorUserId, action, resource, resourceId, result, correlationId, ip, metadata }).catch(() => {});
+    return undefined;
+  }
   const safeMeta = redactSensitiveData(metadata);
   const id = uid('saud');
   db.prepare(
@@ -320,7 +340,7 @@ export function logSaasAudit({
 // ----------------------------------------------------------------------------
 // Tenant Management Helpers
 // ----------------------------------------------------------------------------
-export function createTenant({
+export async function createTenant({
   id = uid('ten'),
   name,
   slug,
@@ -330,6 +350,7 @@ export function createTenant({
   timezone = 'America/Sao_Paulo',
   branding = {},
 }) {
+  if (isPostgresBackend()) return pgCreateTenant({ id, name, slug, segment, resellerId, status, timezone, branding });
   const cleanName = String(name || '').trim();
   if (!cleanName) throw new Error('Nome da empresa é obrigatório.');
   const cleanSlug =
@@ -365,7 +386,8 @@ export function createTenant({
   return getTenantById(id);
 }
 
-export function getTenantById(tenantId) {
+export async function getTenantById(tenantId) {
+  if (isPostgresBackend()) return pgGetTenantById(tenantId);
   const row = db.prepare('SELECT * FROM tenants WHERE id = ?').get(tenantId);
   if (!row) return null;
   return {
@@ -374,7 +396,7 @@ export function getTenantById(tenantId) {
   };
 }
 
-export function addTenantMembership({
+export async function addTenantMembership({
   tenantId,
   userId,
   role = 'operator',
@@ -384,6 +406,9 @@ export function addTenantMembership({
   unitId = null,
   status = 'active',
 }) {
+  if (isPostgresBackend()) {
+    return pgAddTenantMembership({ tenantId, userId, role, scope, departmentId, teamId, unitId, status });
+  }
   const id = uid('mem');
   const now = new Date().toISOString();
   db.prepare(
@@ -394,7 +419,8 @@ export function addTenantMembership({
   return db.prepare('SELECT * FROM tenant_memberships WHERE tenant_id = ? AND user_id = ?').get(tenantId, userId);
 }
 
-export function getUserMemberships(userId) {
+export async function getUserMemberships(userId) {
+  if (isPostgresBackend()) return pgGetUserMemberships(userId);
   return db
     .prepare(
       `SELECT m.*, t.name as tenant_name, t.slug as tenant_slug, t.status as tenant_status, t.reseller_id
@@ -405,7 +431,8 @@ export function getUserMemberships(userId) {
     .all(userId);
 }
 
-export function hasActiveSupportAccess(actorUserId, targetTenantId) {
+export async function hasActiveSupportAccess(actorUserId, targetTenantId) {
+  if (isPostgresBackend()) return pgHasActiveSupportAccess(actorUserId, targetTenantId);
   const now = new Date().toISOString();
   const row = db
     .prepare(
@@ -422,15 +449,16 @@ export function hasActiveSupportAccess(actorUserId, targetTenantId) {
  * NEVER trusts a client-supplied tenant_id without verifying membership, reseller ownership,
  * or active audited support access.
  */
-export function resolveAuthorizedTenant(user, requestedTenantId = null) {
+export async function resolveAuthorizedTenant(user, requestedTenantId = null) {
+  if (isPostgresBackend()) return pgResolveAuthorizedTenant(user, requestedTenantId);
   if (!user) return { ok: false, status: 401, error: 'Autenticação necessária.' };
   if (user.status === 'suspended' || user.status === 'blocked') {
     return { ok: false, status: 403, error: 'Usuário suspenso ou bloqueado.' };
   }
 
-  const memberships = getUserMemberships(user.id);
+  const memberships = await getUserMemberships(user.id);
   const targetId = requestedTenantId || memberships[0]?.tenant_id || DEFAULT_TENANT_ID;
-  const tenant = getTenantById(targetId);
+  const tenant = await getTenantById(targetId);
   if (!tenant) {
     return { ok: false, status: 404, error: 'Empresa não encontrada.' };
   }
@@ -465,7 +493,7 @@ export function resolveAuthorizedTenant(user, requestedTenantId = null) {
   }
 
   // Mega Admin requires explicit audited support_access_session to enter a client tenant's operational data
-  if (user.platform_role === 'mega_admin' && hasActiveSupportAccess(user.id, targetId)) {
+  if (user.platform_role === 'mega_admin' && (await hasActiveSupportAccess(user.id, targetId))) {
     return {
       ok: true,
       tenant,
@@ -481,7 +509,8 @@ export function resolveAuthorizedTenant(user, requestedTenantId = null) {
  * White Label domain resolution: ONLY returns branding for verified domains!
  * Prevents domain takeover and unverified Host header spoofing.
  */
-export function resolveVerifiedDomainBranding(rawHost) {
+export async function resolveVerifiedDomainBranding(rawHost) {
+  if (isPostgresBackend()) return pgResolveVerifiedDomainBranding(rawHost);
   const host = String(rawHost || '')
     .toLowerCase()
     .split(':')[0]
@@ -492,7 +521,7 @@ export function resolveVerifiedDomainBranding(rawHost) {
   if (!dom) return null;
 
   if (dom.tenant_id) {
-    const tenant = getTenantById(dom.tenant_id);
+    const tenant = await getTenantById(dom.tenant_id);
     if (!tenant || tenant.status === 'canceled') return null;
     return {
       verified: true,
@@ -520,7 +549,8 @@ export function resolveVerifiedDomainBranding(rawHost) {
   return null;
 }
 
-export function createTenantApiKey({ tenantId, name, keyType = 'api', scopes = ['read'], expiresAt = null }) {
+export async function createTenantApiKey({ tenantId, name, keyType = 'api', scopes = ['read'], expiresAt = null }) {
+  if (isPostgresBackend()) return pgCreateTenantApiKey({ tenantId, name, keyType, scopes, expiresAt });
   const prefix = keyType === 'mcp' ? 'zfm_' : 'zfk_';
   const raw = prefix + crypto.randomBytes(24).toString('hex');
   const keyHash = crypto.createHash('sha256').update(raw).digest('hex');
@@ -532,7 +562,8 @@ export function createTenantApiKey({ tenantId, name, keyType = 'api', scopes = [
   return { id, tenantId, keyType, prefix: raw.slice(0, 10), rawKey: raw, scopes, expiresAt };
 }
 
-export function verifyTenantApiKey(rawKey, expectedType = null) {
+export async function verifyTenantApiKey(rawKey, expectedType = null) {
+  if (isPostgresBackend()) return pgVerifyTenantApiKey(rawKey, expectedType);
   if (!rawKey || typeof rawKey !== 'string') return null;
   const keyHash = crypto.createHash('sha256').update(rawKey.trim()).digest('hex');
   const row = db.prepare('SELECT * FROM tenant_api_keys WHERE key_hash = ? AND active = 1').get(keyHash);

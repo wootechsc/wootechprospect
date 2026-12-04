@@ -25,14 +25,25 @@ export async function startTestServer() {
     stdio: ['ignore', 'ignore', 'inherit'],
   });
   const stop = () => child.kill();
+  let exited = null;
+  child.on('exit', (code, signal) => {
+    exited = { code, signal };
+  });
 
-  for (let i = 0; ; i += 1) {
+  // Imports (notably @whiskeysockets/baileys) can take >10s on cold Windows
+  // filesystems/antivirus. Allow up to 60s by default.
+  const timeoutMs = Math.max(5_000, Number(process.env.TEST_SERVER_TIMEOUT_MS || 60_000));
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
     try {
       if ((await fetch(`${base}/api/health`)).ok) break;
     } catch {}
-    if (i > 100) {
+    if (exited) {
+      throw new Error(`Servidor de teste encerrou antes de responder (code=${exited.code}, signal=${exited.signal}).`);
+    }
+    if (Date.now() > deadline) {
       stop();
-      throw new Error('Servidor de teste não subiu.');
+      throw new Error(`Servidor de teste não subiu em ${Math.round(timeoutMs / 1000)}s.`);
     }
     await new Promise((r) => setTimeout(r, 100));
   }

@@ -10,13 +10,14 @@
 
 import os from 'node:os';
 import { db } from '../../server/db.mjs';
-import { BaileysSessionManager, acquireSessionLease } from '../../server/whatsapp/baileys-session-manager.mjs';
+import { BaileysSessionManager, acquireSessionLease, deliverToInbox } from '../../server/whatsapp/baileys-session-manager.mjs';
 
 const WORKER_ID = process.env.BAILEYS_WORKER_ID || `baileys_${os.hostname()}_${process.pid}`;
 const MAX_SESSIONS = Number(process.env.BAILEYS_MAX_SESSIONS || 50);
 const HEARTBEAT_MS = Number(process.env.BAILEYS_HEARTBEAT_MS || 20_000);
 
 const manager = new BaileysSessionManager({
+  onNormalizedMessage: deliverToInbox,
   workerId: WORKER_ID,
   onStatusChange: (st) => {
     try {

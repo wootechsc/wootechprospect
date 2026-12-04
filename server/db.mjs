@@ -3,6 +3,21 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { tryResolveStorageBackend, STORAGE_BACKEND_POSTGRES } from '../packages/database/config.mjs';
+
+// Storage backend selector. SQLite remains available ONLY as the legacy/local
+// backend; PostgreSQL is the production source of truth (see ADR-003). Modules
+// are being migrated domain by domain to packages/database/postgres-repositories.
+const resolvedBackend = tryResolveStorageBackend();
+export const STORAGE_BACKEND = resolvedBackend.backend || 'sqlite';
+if (resolvedBackend.backend === STORAGE_BACKEND_POSTGRES) {
+  console.warn(
+    '[db] STORAGE_BACKEND=postgres: módulos ainda não migrados continuam usando a camada SQLite legada. ' +
+      'Migre-os para packages/database/postgres-repositories antes do rollout completo.'
+  );
+} else if (!resolvedBackend.ok) {
+  console.warn('[db] configuração de storage inválida; usando SQLite legado:', resolvedBackend.error);
+}
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.resolve(__dirname, '..', 'data');

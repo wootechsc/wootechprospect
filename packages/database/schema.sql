@@ -8,6 +8,16 @@ CREATE EXTENSION IF NOT EXISTS pgcrypto;
 CREATE EXTENSION IF NOT EXISTS vector;
 
 -- ----------------------------------------------------------------------------
+-- 0. SCHEMA VERSIONING (idempotent, migration bookkeeping)
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS schema_migrations (
+  version TEXT PRIMARY KEY,
+  description TEXT NOT NULL DEFAULT '',
+  checksum TEXT NOT NULL DEFAULT '',
+  applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- ----------------------------------------------------------------------------
 -- 1. RESELLERS & MULTI-TENANCY CORE
 -- ----------------------------------------------------------------------------
 
@@ -547,9 +557,66 @@ CREATE TABLE IF NOT EXISTS domain_outbox_events (
   published_at TIMESTAMPTZ
 );
 
+-- ----------------------------------------------------------------------------
+-- GLOBAL AUTH / PLATFORM TABLES (no RLS: accessed before tenant resolution)
+-- These mirror the legacy SQLite tables so authentication, CORS for tracking
+-- sites and pre-tenant API key checks work identically on PostgreSQL.
+-- ----------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS app_settings (
+  key TEXT PRIMARY KEY,
+  value_json JSONB NOT NULL DEFAULT 'null'::jsonb,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS auth_audit_log (
+  id TEXT PRIMARY KEY,
+  event TEXT NOT NULL,
+  email TEXT,
+  ip TEXT,
+  user_agent TEXT,
+  detail TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS api_keys (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  prefix TEXT NOT NULL,
+  key_hash TEXT NOT NULL UNIQUE,
+  active BOOLEAN NOT NULL DEFAULT TRUE,
+  last_used_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS tracking_sites (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  domain TEXT NOT NULL,
+  public_key TEXT NOT NULL UNIQUE,
+  allowed_origins TEXT NOT NULL DEFAULT '*',
+  allowed_forms_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+  consent_mode INTEGER NOT NULL DEFAULT 1,
+  active BOOLEAN NOT NULL DEFAULT TRUE,
+  last_event_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_auth_audit_created ON auth_audit_log(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_api_keys_hash ON api_keys(key_hash) WHERE active = TRUE;
+CREATE INDEX IF NOT EXISTS idx_tracking_sites_active ON tracking_sites(active);
+
 -- Composite Indexes for multi-tenant performance
 CREATE INDEX IF NOT EXISTS idx_contacts_tenant_stage ON contacts(tenant_id, stage);
 CREATE INDEX IF NOT EXISTS idx_conversations_tenant_status ON conversations(tenant_id, status, last_message_at DESC);
+CREATE INDEX IF NOT EXISTS idx_conversations_tenant_contact ON conversations(tenant_id, contact_id);
 CREATE INDEX IF NOT EXISTS idx_messages_tenant_contact ON messages(tenant_id, contact_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_messages_tenant_provider ON messages(tenant_id, provider, provider_message_id);
 CREATE INDEX IF NOT EXISTS idx_wa_instances_tenant_provider ON whatsapp_instances(tenant_id, provider, status);
+CREATE INDEX IF NOT EXISTS idx_wa_instances_external_session ON whatsapp_instances(tenant_id, external_session_id);
+CREATE INDEX IF NOT EXISTS idx_wa_leases_tenant ON whatsapp_session_leases(tenant_id, leased_until);
 CREATE INDEX IF NOT EXISTS idx_audit_logs_tenant_created ON audit_logs(tenant_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_tenant_memberships_user ON tenant_memberships(user_id, status);
+CREATE INDEX IF NOT EXISTS idx_sessions_user_active ON sessions(user_id, active_tenant_id);
+CREATE INDEX IF NOT EXISTS idx_domain_outbox_unpublished ON domain_outbox_events(tenant_id, published, created_at)
+  WHERE published = FALSE;

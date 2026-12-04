@@ -600,7 +600,7 @@ export class BaileysSessionManager {
  * Entrega mensagens recebidas pelas instâncias Baileys multi-sessão para a Inbox/CRM.
  * Antes não havia consumidor: as mensagens eram normalizadas e descartadas.
  */
-async function deliverToInbox(msg, { rawMessage } = {}) {
+export async function deliverToInbox(msg, { rawMessage } = {}) {
   const { handleInboundMessage, recordOutgoingFromPhone } = await import('../inbound.mjs');
   const instanceId = msg.instanceId;
   const media = {

@@ -152,13 +152,17 @@ export async function executeWorkflow({
 }
 
 export function registerWorkflowEngineRoutes(app) {
-  const attachTenant = (req, res, next) => {
-    const requestedTenantId = req.headers['x-tenant-id'] || req.query?.tenantId || null;
-    const resolved = resolveAuthorizedTenant(req.authUser, requestedTenantId);
-    if (!resolved.ok) return res.status(resolved.status).json({ error: resolved.error, code: resolved.code });
-    req.tenant = resolved.tenant;
-    req.tenantMembership = resolved.membership;
-    return next();
+  const attachTenant = async (req, res, next) => {
+    try {
+      const requestedTenantId = req.headers['x-tenant-id'] || req.query?.tenantId || null;
+      const resolved = await resolveAuthorizedTenant(req.authUser, requestedTenantId);
+      if (!resolved.ok) return res.status(resolved.status).json({ error: resolved.error, code: resolved.code });
+      req.tenant = resolved.tenant;
+      req.tenantMembership = resolved.membership;
+      return next();
+    } catch (err) {
+      return next(err);
+    }
   };
 
   app.post('/api/saas/workflows/:id/execute', attachTenant, requirePermission('workflows.execute'), async (req, res) => {

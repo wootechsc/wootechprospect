@@ -4,13 +4,17 @@ import { requirePermission, requirePlatformRole } from '../saas/rbac.mjs';
 import { defaultProviderManager } from './provider-manager.mjs';
 
 export function registerWhatsAppInstancesRoutes(app, { providerManager = defaultProviderManager } = {}) {
-  const attachTenant = (req, res, next) => {
-    const requestedTenantId = req.headers['x-tenant-id'] || req.query?.tenantId || null;
-    const resolved = resolveAuthorizedTenant(req.authUser, requestedTenantId);
-    if (!resolved.ok) return res.status(resolved.status).json({ error: resolved.error, code: resolved.code });
-    req.tenant = resolved.tenant;
-    req.tenantMembership = resolved.membership;
-    return next();
+  const attachTenant = async (req, res, next) => {
+    try {
+      const requestedTenantId = req.headers['x-tenant-id'] || req.query?.tenantId || null;
+      const resolved = await resolveAuthorizedTenant(req.authUser, requestedTenantId);
+      if (!resolved.ok) return res.status(resolved.status).json({ error: resolved.error, code: resolved.code });
+      req.tenant = resolved.tenant;
+      req.tenantMembership = resolved.membership;
+      return next();
+    } catch (err) {
+      return next(err);
+    }
   };
 
   // Capabilities of all supported providers (Baileys, WAHA, Meta, Evolution, Z-API, UAZAPI)

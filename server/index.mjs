@@ -1,10 +1,21 @@
 import './load-env.mjs';
+import { assertStorageConfig } from '../packages/database/config.mjs';
 import express from 'express';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { db, getSetting, localDate, setSetting, uid } from './db.mjs';
+
+// Validação de configuração de storage no startup (falha rápido em produção)
+const storageConfig = assertStorageConfig();
+if (storageConfig.nodeEnv === 'production' && !storageConfig.postgres) {
+  console.error(
+    '[fatal] Em produção STORAGE_BACKEND=postgres é obrigatório. ' +
+      'Configure DATABASE_URL e STORAGE_BACKEND=postgres no .env.'
+  );
+  process.exit(1);
+}
 import { handleInboundMessage, getAutoReplyConfig, saveAutoReplyConfig, pickRuleReply, pauseAutomation, resumeAutomation } from './inbound.mjs';
 import {
   securityHeadersMiddleware,
@@ -63,6 +74,34 @@ import { registerBillingRoutes } from './saas/payment-gateways.mjs';
 import { registerAiHubRagRoutes } from './saas/ai-hub-rag.mjs';
 import { registerVerticalsOnboardingNotificationRoutes } from './saas/verticals-onboarding-notifications.mjs';
 import { registerWebhooksMarketplaceAndV1Routes } from './saas/webhooks-marketplace-api.mjs';
+import { storageConfigSummary } from '../packages/database/config.mjs';
+import { healthcheck as pgHealthcheck } from '../packages/database/pg-pool.mjs';
+
+const STORAGE_SUMMARY = storageConfigSummary();
+if (STORAGE_SUMMARY.storageBackend === 'postgres' && STORAGE_SUMMARY.storageBackendValid) {
+  pgHealthcheck()
+    .then((health) => {
+      if (health.ok && health.rlsEnforced === false) {
+        console.warn(
+          `[storage] AVISO: conectado como "${health.dbUser}" (BYPASSRLS). O RLS não isola tenants. ` +
+            'Use o role zapflow_app (NOBYPASSRLS) em DATABASE_URL.'
+        );
+      }
+    })
+    .catch(() => {});
+}
+if (!STORAGE_SUMMARY.storageBackendValid) {
+  console.warn('[storage] configuração inválida:', STORAGE_SUMMARY.storageConfigError);
+} else {
+  console.log(
+    `[storage] backend=${STORAGE_SUMMARY.storageBackend} dbHost=${STORAGE_SUMMARY.databaseHost?.host || '-'} ssl=${STORAGE_SUMMARY.pgSsl}`
+  );
+  if (STORAGE_SUMMARY.nodeEnv === 'production' && STORAGE_SUMMARY.storageBackend !== 'postgres') {
+    console.warn(
+      '[storage] AVISO: NODE_ENV=production sem STORAGE_BACKEND=postgres. O modo SQLite legado será removido; configure DATABASE_URL e STORAGE_BACKEND=postgres.'
+    );
+  }
+}
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST_DIR = path.resolve(__dirname, '..', 'dist');
@@ -135,10 +174,10 @@ registerCatalogV3Routes(app);
 registerGoogleCalendarRoutes(app);
 
 // --- SaaS 360° Multi-Tenant, Mega Admin, Revendas, White Label, WhatsApp Multiprovider & Workflows ---
-app.get('/api/saas/me/context', (req, res) => {
+app.get('/api/saas/me/context', async (req, res) => {
   const requestedTenantId = req.headers['x-tenant-id'] || req.query?.tenantId || null;
-  const resolved = resolveAuthorizedTenant(req.authUser, requestedTenantId);
-  const memberships = req.authUser ? getUserMemberships(req.authUser.id) : [];
+  const resolved = await resolveAuthorizedTenant(req.authUser, requestedTenantId);
+  const memberships = req.authUser ? await getUserMemberships(req.authUser.id) : [];
   const effectiveRole =
     req.authUser?.platform_role === 'mega_admin'
       ? 'mega_admin'
@@ -598,6 +637,33 @@ app.post('/api/consult/ai/test', async (req, res) => {
   } catch (err) {
     res.status(500).json({ ok: false, error: err?.message || 'Falha ao testar conexão de IA.' });
   }
+});
+
+app.get('/api/health/db', async (_req, res) => {
+  const summary = storageConfigSummary();
+  if (summary.storageBackend !== 'postgres') {
+    return res.json({
+      ok: true,
+      storageBackend: summary.storageBackend || 'sqlite',
+      postgres: false,
+      note: 'Backend legado SQLite ativo (apenas testes locais).',
+    });
+  }
+  if (!summary.storageBackendValid) {
+    return res.status(503).json({ ok: false, storageBackend: 'postgres', error: summary.storageConfigError });
+  }
+  const health = await pgHealthcheck();
+  return res.status(health.ok ? 200 : 503).json({
+    ok: health.ok,
+    storageBackend: 'postgres',
+    latencyMs: health.latencyMs,
+    serverTime: health.serverTime,
+    dbUser: health.dbUser,
+    rlsEnforced: health.rlsEnforced,
+    host: health.host,
+    pool: health.pool,
+    error: health.error,
+  });
 });
 
 app.get('/api/system/apis/health', (_req, res) => {

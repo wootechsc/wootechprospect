@@ -135,13 +135,17 @@ export function enqueueTenantWebhookEvent({ tenantId, eventType, payload = {} })
 }
 
 export function registerWebhooksMarketplaceAndV1Routes(app) {
-  const attachTenant = (req, res, next) => {
-    const requestedTenantId = req.headers['x-tenant-id'] || req.query?.tenantId || null;
-    const resolved = resolveAuthorizedTenant(req.authUser, requestedTenantId);
-    if (!resolved.ok) return res.status(resolved.status).json({ error: resolved.error, code: resolved.code });
-    req.tenant = resolved.tenant;
-    req.tenantMembership = resolved.membership;
-    return next();
+  const attachTenant = async (req, res, next) => {
+    try {
+      const requestedTenantId = req.headers['x-tenant-id'] || req.query?.tenantId || null;
+      const resolved = await resolveAuthorizedTenant(req.authUser, requestedTenantId);
+      if (!resolved.ok) return res.status(resolved.status).json({ error: resolved.error, code: resolved.code });
+      req.tenant = resolved.tenant;
+      req.tenantMembership = resolved.membership;
+      return next();
+    } catch (err) {
+      return next(err);
+    }
   };
 
   // Marketplace catalog
@@ -173,8 +177,8 @@ export function registerWebhooksMarketplaceAndV1Routes(app) {
   });
 
   // Tenant API & MCP Keys management
-  app.post('/api/saas/api-keys', attachTenant, requirePermission('integrations.manage'), (req, res) => {
-    const key = createTenantApiKey({
+  app.post('/api/saas/api-keys', attachTenant, requirePermission('integrations.manage'), async (req, res) => {
+    const key = await createTenantApiKey({
       tenantId: req.tenant.id,
       name: req.body?.name || 'API Key',
       keyType: req.body?.keyType === 'mcp' ? 'mcp' : 'api',
@@ -202,10 +206,10 @@ export function registerWebhooksMarketplaceAndV1Routes(app) {
   });
 
   // Public Versioned API /api/v1/contacts (Tenant-Scoped Bearer API Key)
-  app.get('/api/v1/contacts', (req, res) => {
+  app.get('/api/v1/contacts', async (req, res) => {
     const auth = String(req.headers.authorization || '');
     const raw = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
-    const key = verifyTenantApiKey(raw, 'api');
+    const key = await verifyTenantApiKey(raw, 'api');
     const tenantId = key?.tenantId || req.tenant?.id;
     if (!tenantId) return res.status(401).json({ error: 'API Key inválida ou expirada.' });
     const limit = Math.max(1, Math.min(100, Number(req.query?.limit) || 50));

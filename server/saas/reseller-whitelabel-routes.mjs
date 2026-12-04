@@ -70,7 +70,7 @@ export function listResellerTenants(resellerId) {
     .map((t) => ({ ...t, branding: JSON.parse(t.branding_json || '{}') }));
 }
 
-export function createTenantUnderReseller({ resellerId, name, slug, segment = 'geral', planId = 'plan_pro', actorUserId = null }) {
+export async function createTenantUnderReseller({ resellerId, name, slug, segment = 'geral', planId = 'plan_pro', actorUserId = null }) {
   const reseller = db.prepare('SELECT * FROM resellers WHERE id = ? AND status = ?').get(resellerId, 'active');
   if (!reseller) throw Object.assign(new Error('Revenda não encontrada ou inativa.'), { statusCode: 404 });
 
@@ -84,7 +84,7 @@ export function createTenantUnderReseller({ resellerId, name, slug, segment = 'g
     });
   }
 
-  const tenant = createTenant({ name, slug, segment, resellerId, status: 'active' });
+  const tenant = await createTenant({ name, slug, segment, resellerId, status: 'active' });
   const sub = createSubscriptionForTenant({ tenantId: tenant.id, planId, billingCycle: 'monthly', status: 'active' });
   logSaasAudit({
     tenantId: tenant.id,
@@ -140,9 +140,9 @@ export function verifyCustomDomain(domainId, providedToken) {
 
 export function registerResellerAndWhiteLabelRoutes(app) {
   // Public endpoint: resolves branding ONLY for verified domains (prevents unverified Host spoofing!)
-  app.get('/api/saas/branding/resolve', (req, res) => {
+  app.get('/api/saas/branding/resolve', async (req, res) => {
     const host = req.query?.domain || req.headers.host || '';
-    const verified = resolveVerifiedDomainBranding(host);
+    const verified = await resolveVerifiedDomainBranding(host);
     if (!verified) {
       return res.json({ ok: true, verified: false, branding: DEFAULT_BRANDING });
     }
@@ -186,11 +186,11 @@ export function registerResellerAndWhiteLabelRoutes(app) {
     res.json({ ok: true, resellerId, tenants: listResellerTenants(resellerId) });
   });
 
-  app.post('/api/saas/reseller/tenants', onlyReseller, (req, res) => {
+  app.post('/api/saas/reseller/tenants', onlyReseller, async (req, res) => {
     try {
       const resellerId = req.authUser.platform_role === 'mega_admin' ? req.body?.resellerId : req.authUser.reseller_id;
       if (!resellerId) return res.status(403).json({ error: 'Revenda não vinculada ao usuário.' });
-      const out = createTenantUnderReseller({
+      const out = await createTenantUnderReseller({
         resellerId,
         name: req.body?.name,
         slug: req.body?.slug,

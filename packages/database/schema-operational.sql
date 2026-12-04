@@ -190,7 +190,37 @@ CREATE TABLE IF NOT EXISTS wa_instance_jids (
   PRIMARY KEY (tenant_id, instance_id, phone)
 );
 
+CREATE TABLE IF NOT EXISTS conversation_notes (
+  id TEXT PRIMARY KEY,
+  tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  conversation_id TEXT NOT NULL,
+  author_user_id TEXT,
+  body TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Notes may be authored by the system/AI (no human user). Keep older installs
+-- compatible where the column was created NOT NULL.
+ALTER TABLE conversation_notes ALTER COLUMN author_user_id DROP NOT NULL;
+
+CREATE TABLE IF NOT EXISTS saas_audit_logs (
+  id TEXT PRIMARY KEY,
+  tenant_id TEXT REFERENCES tenants(id) ON DELETE SET NULL,
+  actor_user_id TEXT,
+  action TEXT NOT NULL,
+  resource TEXT NOT NULL,
+  resource_id TEXT,
+  result TEXT NOT NULL DEFAULT 'ok',
+  correlation_id TEXT,
+  ip TEXT,
+  metadata_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 CREATE INDEX IF NOT EXISTS idx_products_tenant ON products(tenant_id, active);
+CREATE INDEX IF NOT EXISTS idx_conversation_notes_conv ON conversation_notes(tenant_id, conversation_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_wa_instance_jids_instance ON wa_instance_jids(tenant_id, instance_id);
+CREATE INDEX IF NOT EXISTS idx_saas_audit_tenant_created ON saas_audit_logs(tenant_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_proposals_tenant ON proposals(tenant_id, status);
 CREATE INDEX IF NOT EXISTS idx_meetings_tenant ON meetings(tenant_id, scheduled_at);
 CREATE INDEX IF NOT EXISTS idx_orders_tenant ON orders(tenant_id, op_stage);

@@ -72,6 +72,32 @@ services:
         - "traefik.http.routers.wooprospect.service=wooprospect"
         - "traefik.http.services.wooprospect.loadbalancer.server.port=4180"
 
+  # Worker obrigatório para instâncias Baileys nativas. WAHA não substitui este processo.
+  wootech-baileys-worker:
+    image: ghcr.io/wootechsc/wootechprospect:latest
+    command: ["node", "apps/whatsapp-baileys/worker.mjs"]
+    networks:
+      - wootech_internal
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: ${DATABASE_URL}
+      PG_SSL: "true"
+      SUPABASE_URL: ${SUPABASE_URL}
+      SUPABASE_SECRET_KEY: ${SUPABASE_SECRET_KEY}
+      ZAPFLOW_MASTER_KEY: ${ZAPFLOW_MASTER_KEY}
+      REDIS_URL: redis://wootech-redis:6379
+      BAILEYS_MAX_SESSIONS: "50"
+    volumes:
+      - wootech_data:/app/data
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+      resources:
+        limits:
+          cpus: "1.00"
+          memory: 1024M
+
   wootech-waha:
     image: devlikeapro/waha:latest
     networks:

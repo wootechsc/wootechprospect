@@ -11,6 +11,11 @@
     "start": "node server/index.mjs",
     "test": "node scripts/run-tests.mjs",
     "db:setup": "node scripts/setup-postgres.mjs",
+    "db:migrate:check": "node scripts/migrate-sqlite-to-postgres.mjs --dry-run --report data/migration-out/report.json",
+    "db:migrate:apply": "node scripts/migrate-sqlite-to-postgres.mjs --apply --apply-schema --report data/migration-out/report.json",
+    "db:provision-role": "node scripts/provision-app-role.mjs",
+    "db:test:live": "node scripts/test-postgres-live.mjs",
+    "db:test:auth": "node scripts/test-postgres-auth.mjs",
     "redefinir-senha": "node scripts/redefinir-senha.mjs"
   },
   "dependencies": {

@@ -55,28 +55,28 @@ const { AsaasPaymentGateway } = await import('../server/saas/payment-gateways.mj
 console.log('=== ZapFlow SaaS 360° Multi-Tenant & WhatsApp Multiprovider Tests ===');
 
 // 1. Multi-Tenant Isolation
-const tenantA = createTenant({ name: 'Empresa Alpha', slug: 'alpha-test' });
-const tenantB = createTenant({ name: 'Empresa Beta', slug: 'beta-test' });
+const tenantA = await createTenant({ name: 'Empresa Alpha', slug: 'alpha-test' });
+const tenantB = await createTenant({ name: 'Empresa Beta', slug: 'beta-test' });
 createSubscriptionForTenant({ tenantId: tenantA.id, planId: 'plan_pro', status: 'active' });
 createSubscriptionForTenant({ tenantId: tenantB.id, planId: 'plan_starter', status: 'active' });
 
 const userA = { id: uid('usr'), email: 'a@alpha.com', role: 'operator', platform_role: 'user', status: 'active' };
 const userSuspended = { id: uid('usr'), email: 's@alpha.com', role: 'operator', platform_role: 'user', status: 'suspended' };
-addTenantMembership({ tenantId: tenantA.id, userId: userA.id, role: 'tenant_admin' });
-addTenantMembership({ tenantId: tenantA.id, userId: userSuspended.id, role: 'operator' });
+await addTenantMembership({ tenantId: tenantA.id, userId: userA.id, role: 'tenant_admin' });
+await addTenantMembership({ tenantId: tenantA.id, userId: userSuspended.id, role: 'operator' });
 
-assert.equal(resolveAuthorizedTenant(userA, tenantA.id).ok, true, 'User A deve acessar Tenant A');
-assert.equal(resolveAuthorizedTenant(userA, tenantB.id).ok, false, 'User A NÃO pode acessar Tenant B');
-assert.equal(resolveAuthorizedTenant(userSuspended, tenantA.id).ok, false, 'Usuário suspenso deve ser bloqueado');
+assert.equal((await resolveAuthorizedTenant(userA, tenantA.id)).ok, true, 'User A deve acessar Tenant A');
+assert.equal((await resolveAuthorizedTenant(userA, tenantB.id)).ok, false, 'User A NÃO pode acessar Tenant B');
+assert.equal((await resolveAuthorizedTenant(userSuspended, tenantA.id)).ok, false, 'Usuário suspenso deve ser bloqueado');
 console.log('  ✓ 1. Isolamento Multi-Tenant e bloqueio de usuário suspenso');
 
 // 2. Reseller Isolation & Portfolio Limits
 const resA = createReseller({ name: 'Revenda Alpha', slug: 'rev-alpha', maxTenants: 1 });
 const resB = createReseller({ name: 'Revenda Beta', slug: 'rev-beta', maxTenants: 5 });
-const { tenant: clientA1 } = createTenantUnderReseller({ resellerId: resA.id, name: 'Cliente A1' });
-const { tenant: clientB1 } = createTenantUnderReseller({ resellerId: resB.id, name: 'Cliente B1' });
+const { tenant: clientA1 } = await createTenantUnderReseller({ resellerId: resA.id, name: 'Cliente A1' });
+const { tenant: clientB1 } = await createTenantUnderReseller({ resellerId: resB.id, name: 'Cliente B1' });
 assert.equal(listResellerTenants(resA.id).some((t) => t.id === clientB1.id), false, 'Revenda A não vê clientes da Revenda B');
-assert.throws(
+await assert.rejects(
   () => createTenantUnderReseller({ resellerId: resA.id, name: 'Cliente A2 Excedente' }),
   /Limite de empresas da revenda atingido/,
   'Limite de carteira da revenda deve ser respeitado'
@@ -113,10 +113,10 @@ console.log('  ✓ 4. Redação automática de credenciais nos logs de auditoria
 
 // 5. White Label Domain Verification (Anti-Domain-Takeover)
 const dom = registerCustomDomain({ tenantId: tenantA.id, domain: 'crm.empresa-alpha.com.br', domainType: 'tenant' });
-assert.equal(resolveVerifiedDomainBranding('crm.empresa-alpha.com.br'), null, 'Domínio não verificado NÃO pode ser usado');
+assert.equal(await resolveVerifiedDomainBranding('crm.empresa-alpha.com.br'), null, 'Domínio não verificado NÃO pode ser usado');
 assert.throws(() => verifyCustomDomain(dom.id, 'wrong-token'));
 verifyCustomDomain(dom.id, dom.verificationToken);
-const resolvedBrand = resolveVerifiedDomainBranding('crm.empresa-alpha.com.br');
+const resolvedBrand = await resolveVerifiedDomainBranding('crm.empresa-alpha.com.br');
 assert.equal(resolvedBrand?.verified, true);
 assert.equal(resolvedBrand?.tenantId, tenantA.id);
 console.log('  ✓ 5. White Label: bloqueio de domínio não verificado e verificação DNS TXT');
@@ -154,8 +154,8 @@ db.prepare("UPDATE saas_subscriptions SET status = 'active' WHERE tenant_id = ?"
 console.log('  ✓ 6. Idempotência de webhook financeiro e preservação de dados no cancelamento');
 
 // 7. Tenant-Scoped MCP Token Isolation
-const mcpKeyA = createTenantApiKey({ tenantId: tenantA.id, name: 'MCP Alpha', keyType: 'mcp', scopes: ['read'] });
-const verifiedMcp = verifyTenantApiKey(mcpKeyA.rawKey, 'mcp');
+const mcpKeyA = await createTenantApiKey({ tenantId: tenantA.id, name: 'MCP Alpha', keyType: 'mcp', scopes: ['read'] });
+const verifiedMcp = await verifyTenantApiKey(mcpKeyA.rawKey, 'mcp');
 assert.equal(verifiedMcp?.tenantId, tenantA.id);
 assert.notEqual(verifiedMcp?.tenantId, tenantB.id);
 console.log('  ✓ 7. Isolamento de chave MCP por tenant');
