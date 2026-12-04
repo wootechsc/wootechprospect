@@ -21,8 +21,10 @@ jobs:
       - name: Montar a imagem
         run: docker build -t zapflow .
 
-      - name: Subir o container
-        run: docker run -d --name zapflow -p 4180:4180 -v zapflow-data:/app/data zapflow
+      - name: Subir o container (smoke test SQLite isolado)
+        # Produção exige PostgreSQL; o smoke test não possui um banco externo,
+        # então usa SQLite explicitamente apenas para validar a imagem e a API.
+        run: docker run -d --name zapflow -e NODE_ENV=test -e STORAGE_BACKEND=sqlite -p 4180:4180 -v zapflow-data:/app/data zapflow
 
       - name: Conferir que o ZapFlow abre
         run: |
