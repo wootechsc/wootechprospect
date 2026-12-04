@@ -78,6 +78,10 @@ export function createConversation({
   priority = 'normal',
   slaFirstResponseSec = 300,
 }) {
+  const existing = db.prepare(
+    `SELECT * FROM conversations WHERE tenant_id = ? AND contact_id = ? AND (instance_id IS NULL OR instance_id = ?) ORDER BY created_at DESC LIMIT 1`
+  ).get(tenantId, contactId, instanceId);
+  if (existing) return existing;
   const id = uid('conv');
   const now = new Date();
   const slaDueAt = new Date(now.getTime() + Number(slaFirstResponseSec || 300) * 1000).toISOString();
