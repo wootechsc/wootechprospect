@@ -715,7 +715,7 @@
 .pr-empresa-head {
   width: 100%;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 12px;
   padding: 14px 16px;
   background: none;
@@ -735,7 +735,8 @@
 }
 .pr-empresa-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .pr-empresa-resumo { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
-.pr-empresa-nome { font-size: 14.5px; line-height: 1.25; overflow-wrap: anywhere; }
+.pr-empresa-nome { font-size: 14.5px; line-height: 1.25; overflow-wrap: break-word; }
+.pr-empresa-selo-linha { margin-top: 4px; }
 .pr-empresa-selo { display: flex; align-items: center; gap: 8px; flex: none; }
 .pr-empresa-chevron { transition: transform 0.18s ease; color: var(--tinta-2); }
 .pr-empresa-chevron.aberto { transform: rotate(180deg); }

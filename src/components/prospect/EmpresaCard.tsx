@@ -97,11 +97,9 @@ export function EmpresaCard({
             {[lead.categoria || lead.segmento, cidadeUf].filter(Boolean).join(' · ') || '—'}
           </span>
           {lead.telefone && <span className="pr-small">{fmtTelefone(lead.telefone)}</span>}
+          {lead.telefone && <span className="pr-empresa-selo-linha">{seloWhatsapp(whatsapp, verificando)}</span>}
         </span>
-        <span className="pr-empresa-selo">
-          {lead.telefone ? seloWhatsapp(whatsapp, verificando) : null}
-          <ChevronDown size={16} className={`pr-empresa-chevron${expandido ? ' aberto' : ''}`} />
-        </span>
+        <ChevronDown size={16} className={`pr-empresa-chevron${expandido ? ' aberto' : ''}`} />
       </button>
 
       {expandido && (
