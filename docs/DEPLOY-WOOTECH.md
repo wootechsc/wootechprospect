@@ -58,10 +58,12 @@ Lista completa comentada em `.env.example`.
 2. **Schema:** com `DATABASE_URL` + `PG_SSL=true` no ambiente de um checkout
    ou container da imagem do SHA escolhido:
    ```bash
-   npm run db:setup      # schema.sql + schema-operational.sql + rls.sql (versões 001–003)
+   npm run db:setup      # schema.sql + schema-operational.sql + schema-prospect.sql + rls.sql (versões 001–004)
    npm run db:test:live  # valida conexão/pooler/SSL
    ```
    Opcional: `npm run db:provision-role` (exige `ZAPFLOW_APP_PASSWORD`).
+   Busca de negócios da prospecção (`POST /api/prospect/search`) exige
+   `GOOGLE_PLACES_API_KEY` na stack; sem ela a API responde 501.
    Em banco novo não há SQLite p/ migrar; se existir `data/crm.sqlite`, o
    setup migra — conferir antes.
 3. **Envs:** gerar `ZAPFLOW_MASTER_KEY` e `WAHA_API_KEY`, guardar no cofre e

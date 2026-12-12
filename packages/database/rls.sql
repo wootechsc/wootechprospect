@@ -133,7 +133,15 @@ DECLARE
     'fin_entries',
     'campaigns',
     'tracking_events',
-    'consult_chats'
+    'consult_chats',
+    -- prospecção
+    'prospect_lists',
+    'prospect_leads',
+    'prospect_sequences',
+    'prospect_sequence_steps',
+    'prospect_campaigns',
+    'prospect_campaign_leads',
+    'prospect_activities'
   ];
 BEGIN
   FOREACH tbl IN ARRAY tables LOOP
