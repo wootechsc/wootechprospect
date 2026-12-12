@@ -15,6 +15,7 @@ import {
   type ProspectLead, type EtapaFunil,
   type ProspectLista,
 } from './prospect-api'
+import { EmpresaCard, FontesLicencasRodape } from './EmpresaCard'
 import './prospect.css'
 
 export function LeadsScreen({ toast, listaInicial }: { toast: (m: string) => void; listaInicial?: string }) {
@@ -136,57 +137,36 @@ export function LeadsScreen({ toast, listaInicial }: { toast: (m: string) => voi
               <p>Nenhum lead encontrado. Faça uma prospecção, importe um CSV ou adicione manualmente.</p>
             </div>
           ) : (
-            <div className="pr-table-wrap">
-              <table className="pr-table">
-                <thead>
-                  <tr>
-                    <th>Empresa</th>
-                    <th>Telefone</th>
-                    <th>Cidade/UF</th>
-                    <th>Origem</th>
-                    <th>Status</th>
-                    <th>Capturado em</th>
-                    <th></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {leads.map((l) => (
-                    <tr key={l.id}>
-                      <td>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <span className="pr-avatar">{iniciais(l.nome || l.telefone || '??')}</span>
-                          <div>
-                            <strong>{l.nome}</strong>
-                            {l.segmento && <span className="pr-muted pr-small"> · {l.segmento}</span>}
-                          </div>
-                        </div>
-                      </td>
-                      <td>{l.telefone || '—'}</td>
-                      <td>{[l.cidade, l.uf].filter(Boolean).join('/') || '—'}</td>
-                      <td>{l.origem || '—'}</td>
-                      <td>
+            <>
+              <div className="pr-resultados-grid">
+                {leads.map((l) => (
+                  <EmpresaCard
+                    key={l.id}
+                    lead={l}
+                    rodape={
+                      <div className="pr-actions">
                         <select
                           className="pr-select pr-badge"
                           value={l.status || ''}
                           onChange={(e) => mudarStatus(l.id, e.target.value as EtapaFunil)}
+                          aria-label="Status do lead"
                         >
                           <option value="">—</option>
                           {ETAPAS.map((e) => (
                             <option key={e.id} value={e.id}>{e.label}</option>
                           ))}
                         </select>
-                      </td>
-                      <td className="pr-muted pr-small">{tempoRelativo(l.criadoEm)}</td>
-                      <td>
+                        <span className="pr-muted pr-small">{l.origem} · {tempoRelativo(l.criadoEm)}</span>
                         <button className="pr-btn-danger" onClick={() => remover(l.id)}>
                           <Trash2 size={14} /> Excluir
                         </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                      </div>
+                    }
+                  />
+                ))}
+              </div>
+              <FontesLicencasRodape />
+            </>
           )
         )}
       </div>

@@ -12,8 +12,9 @@ version: "3.8"
 #   ZAPFLOW_MASTER_KEY 64 hex (openssl rand -hex 32), mesma no app e worker
 #   WAHA_API_KEY       chave do WAHA, mesma no app e no serviço WAHA
 #   APP_IMAGE_TAG      SHA completo publicado pelo CI (nunca latest em prod)
-#   Busca de negocios SEM chave por padrao (OpenStreetMap); GOOGLE_PLACES_API_KEY
-#   opcional, so com PROSPECT_SEARCH_PROVIDER=google|osm+google
+#   Busca de empresas SEM chave por padrao (base propria + complemento);
+#   GOOGLE_PLACES_API_KEY opcional, so com PROSPECT_SEARCH_PROVIDER=google
+#   PROSPECT_WA_VALIDATION_* sessao de prospecao so p/ consulta de WhatsApp
 # Envs opcionais de parametrização:
 #   WAHA_IMAGE_TAG     default latest-2026.11.1 (mesmo digest já rodando no
 #                      nó em woocrm2/woojuris; tag 2025.2.1 NÃO existe no Hub)
@@ -60,8 +61,12 @@ services:
       WAHA_BASE_URL: http://wootech-waha:3000
       WAHA_API_KEY: ${WAHA_API_KEY}
       META_GRAPH_API_VERSION: v21.0
-      # Busca de negocios: padrao sem chave (OpenStreetMap). Google opcional.
-      PROSPECT_SEARCH_PROVIDER: ${PROSPECT_SEARCH_PROVIDER:-osm}
+      # Busca de empresas: padrao sem chave (base propria). Pago opcional.
+      PROSPECT_SEARCH_PROVIDER: ${PROSPECT_SEARCH_PROVIDER:-auto}
+      # Validacao de WhatsApp somente consulta (sessao de prospecao).
+      PROSPECT_WA_VALIDATION_BASE_URL: ${PROSPECT_WA_VALIDATION_BASE_URL:-}
+      PROSPECT_WA_VALIDATION_API_KEY: ${PROSPECT_WA_VALIDATION_API_KEY:-}
+      PROSPECT_WA_VALIDATION_SESSION: ${PROSPECT_WA_VALIDATION_SESSION:-}
       GOOGLE_PLACES_API_KEY: ${GOOGLE_PLACES_API_KEY:-}
     volumes:
       - wootech_data:/app/data

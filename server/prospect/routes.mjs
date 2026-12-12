@@ -24,6 +24,9 @@ import {
 } from './helpers.mjs';
 import { prospectQuery, prospectOne, prospectUid, agoraIso, registrarAtividade, instanciaConectada } from './store.mjs';
 import { criarBuscadorOsm, resolverSegmentoOsm, enriquecerMinhaReceita, normalizarTexto } from './busca-osm.mjs';
+import { criarBuscadorEmpresas } from './busca-places.mjs';
+import { criarValidadorWhatsApp } from './whatsapp-validacao.mjs';
+import { telefoneCanonicoBR } from './places-core.mjs';
 
 const texto = (v, max = 300) => String(v ?? '').trim().slice(0, max);
 const inteiro = (v, padrao, min, max) => {
@@ -266,6 +269,10 @@ export function registerProspectRoutes(app, deps = {}) {
     });
   const fetchImpl = deps.fetchImpl || globalThis.fetch;
   const buscadorOsm = deps.buscadorOsm || criarBuscadorOsm({ fetchImpl, dormir: deps.dormir });
+  const buscadorEmpresas =
+    deps.buscadorEmpresas ||
+    criarBuscadorEmpresas({ buscadorComplementar: buscadorOsm, timeoutComplementoMs: deps.timeoutComplementoMs });
+  const validadorWhatsApp = deps.validadorWhatsApp || criarValidadorWhatsApp({ fetchImpl });
 
   const attachTenant = async (req, res, next) => {
     try {
@@ -485,7 +492,7 @@ export function registerProspectRoutes(app, deps = {}) {
       const tenantId = req.prospectTenantId;
       const [porStatus, negocios, campanhasAtivas, criados, campanhas, leadsRecentes, atividades] = await Promise.all([
         prospectQuery(tenantId, 'SELECT status, COUNT(*) AS c FROM prospect_leads WHERE tenant_id = ? GROUP BY status', [tenantId]),
-        prospectOne(tenantId, `SELECT COUNT(*) AS c FROM prospect_leads WHERE tenant_id = ? AND origem IN ('google_places', 'openstreetmap')`, [tenantId]),
+        prospectOne(tenantId, `SELECT COUNT(*) AS c FROM prospect_leads WHERE tenant_id = ? AND origem IN ('google_places', 'openstreetmap', 'busca_empresas')`, [tenantId]),
         prospectOne(tenantId, `SELECT COUNT(*) AS c FROM prospect_campaigns WHERE tenant_id = ? AND status = 'ativa'`, [tenantId]),
         prospectQuery(tenantId, 'SELECT created_at FROM prospect_leads WHERE tenant_id = ?', [tenantId]),
         prospectQuery(tenantId, 'SELECT * FROM prospect_campaigns WHERE tenant_id = ? ORDER BY created_at DESC LIMIT 5', [tenantId]),
@@ -944,81 +951,70 @@ export function registerProspectRoutes(app, deps = {}) {
   );
 
   // -------------------------------------------------------------------- busca
-  // Sem chave por padrão: OpenStreetMap (Nominatim -> Overpass -> Photon/OSM API).
-  // Google Places só opcional atrás de PROSPECT_SEARCH_PROVIDER=google|osm+google + chave.
+  // Base de empresas própria + enriquecimento complementar, sem chave e sem
+  // nomear fonte alguma na resposta. Provedor pago só opcional atrás de
+  // PROSPECT_SEARCH_PROVIDER=google + chave.
   app.post('/api/prospect/search', attachTenant, h(async (req, res) => {
     const tenantId = req.prospectTenantId;
     const segmento = texto(req.body?.segmento, 120);
     const cidade = texto(req.body?.cidade, 120);
     if (!segmento || !cidade) throw falhar(400, 'Informe o segmento e a cidade para buscar negócios.');
 
-    const limite = inteiro(req.body?.limite, 50, 1, 100);
+    const limite = inteiro(req.body?.limite, 300, 1, 500);
+    const confiancaMinima = Math.max(0, Math.min(1, Number(req.body?.confiancaMinima ?? 0.5) || 0));
     const salvar = req.body?.salvar !== false;
-    const provedor = (deps.searchProvider ?? process.env.PROSPECT_SEARCH_PROVIDER ?? 'osm').toLowerCase();
+    const provedor = (deps.searchProvider ?? process.env.PROSPECT_SEARCH_PROVIDER ?? 'auto').toLowerCase();
     const chave = deps.placesApiKey ?? process.env.GOOGLE_PLACES_API_KEY;
 
     let resultado = null;
     const avisosExtra = [];
 
-    if ((provedor === 'google' || provedor === 'osm+google') && chave) {
+    if (provedor === 'google' && chave) {
       try {
-        const url = 'https://places.googleapis.com/v1/places:searchText';
-        const headers = {
-          'Content-Type': 'application/json',
-          'X-Goog-Api-Key': chave,
-          'X-Goog-FieldMask': 'places.id,places.displayName,places.formattedAddress,places.nationalPhoneNumber,places.internationalPhoneNumber,places.websiteUri,places.rating,places.businessStatus,places.types'
-        };
-        const body = {
-          textQuery: `${segmento} em ${cidade}`,
-          languageCode: 'pt-BR',
-          regionCode: 'BR',
-          maxResultCount: Math.min(limite, 20)
-        };
-        const resp = await fetchImpl(url, { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(15000) });
+        const resp = await fetchImpl('https://places.googleapis.com/v1/places:searchText', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Goog-Api-Key': chave,
+            'X-Goog-FieldMask': 'places.id,places.displayName,places.formattedAddress,places.nationalPhoneNumber,places.internationalPhoneNumber,places.websiteUri,places.rating,places.businessStatus,places.types',
+          },
+          body: JSON.stringify({ textQuery: `${segmento} em ${cidade}`, languageCode: 'pt-BR', regionCode: 'BR', maxResultCount: Math.min(limite, 20) }),
+          signal: AbortSignal.timeout(15000),
+        });
         const data = await resp.json();
-        if (!resp.ok) throw new Error('Google Places error: ' + resp.status);
-
+        if (!resp.ok) throw new Error('provedor pago HTTP ' + resp.status);
         resultado = {
-          negocios: (data.places || []).map(p => ({
-            fonteId: 'google:' + p.id,
-            placeId: p.id,
-            nome: p.displayName?.text || '',
-            empresa: p.displayName?.text || '',
-            telefone: somenteDigitos(p.internationalPhoneNumber || p.nationalPhoneNumber || ''),
-            telefoneTipo: '',
-            email: '',
-            cidade,
-            uf: '',
-            segmento,
-            endereco: p.formattedAddress || '',
-            site: p.websiteUri || '',
-            instagram: '',
-            avaliacao: p.rating ?? null,
-            statusNegocio: p.businessStatus || '',
-            tipos: p.types || [],
-            lat: null,
-            lon: null,
-            score: 0
+          negocios: (data.places || []).map((pl) => ({
+            fonteId: 'google:' + pl.id,
+            placeId: pl.id,
+            nome: pl.displayName?.text || '',
+            empresa: pl.displayName?.text || '',
+            telefone: somenteDigitos(pl.internationalPhoneNumber || pl.nationalPhoneNumber || ''),
+            telefoneTipo: '', email: '', cidade, uf: '', segmento,
+            categoria: segmento,
+            endereco: pl.formattedAddress || '',
+            site: pl.websiteUri || '', instagram: '', horario: '',
+            avaliacao: pl.rating ?? null,
+            statusNegocio: pl.businessStatus || '',
+            tipos: pl.types || [], lat: null, lon: null, confianca: null, score: 0,
           })),
-          fonte: 'google_places',
-          via: 'google',
-          atribuicao: 'Dados do Google Places',
+          totalEncontrado: (data.places || []).length,
+          filtradosBaixaConfianca: 0,
           cobertura: 'ampla',
           cidadeResolvida: { nome: cidade, uf: '' },
-          avisos: []
+          avisos: [],
         };
-      } catch (e) {
-        if (provedor === 'google') throw falhar(502, 'Não foi possível consultar o Google Places agora. Tente novamente em instantes.');
-        avisosExtra.push('Google Places indisponível; usamos a fonte pública OpenStreetMap.');
+      } catch {
+        avisosExtra.push('A busca complementar está indisponível; usamos a base de empresas.');
       }
     }
 
     if (!resultado) {
-      resultado = await buscadorOsm.buscar({ segmento, cidade, limite });
+      resultado = await buscadorEmpresas.buscar(tenantId, { segmento, cidade, limite, confiancaMinima });
     }
 
     const negocios = resultado.negocios || [];
-    const origem = resultado.fonte === 'google_places' ? 'google_places' : 'openstreetmap';
+    const origem = 'busca_empresas';
 
     if (req.body?.enriquecerCnpj === true) {
       const { cfg } = resolverSegmentoOsm(segmento);
@@ -1026,27 +1022,27 @@ export function registerProspectRoutes(app, deps = {}) {
         fetchImpl,
         cfg,
         uf: resultado.cidadeResolvida?.uf,
-        municipioIbge: texto(req.body?.municipioIbge, 10)
+        municipioIbge: texto(req.body?.municipioIbge, 10),
       });
       resultado.enriquecimento = enr;
       if (enr.aviso) avisosExtra.push(enr.aviso);
     }
 
-    const resumoBase = {
+    const resumoBase = () => ({
       negocios,
       total: negocios.length,
-      comTelefone: negocios.filter(n => n.telefone).length,
-      fonte: origem,
-      via: resultado.via,
-      atribuicao: resultado.atribuicao,
+      totalEncontrado: resultado.totalEncontrado ?? negocios.length,
+      filtradosBaixaConfianca: resultado.filtradosBaixaConfianca ?? 0,
+      comTelefone: negocios.filter((n) => n.telefone).length,
+      comSite: negocios.filter((n) => n.site).length,
       cobertura: resultado.cobertura,
       cidadeResolvida: resultado.cidadeResolvida,
       avisos: [...(resultado.avisos || []), ...avisosExtra],
-      ...(resultado.enriquecimento ? { enriquecimento: resultado.enriquecimento } : {})
-    };
+      ...(resultado.enriquecimento ? { enriquecimento: resultado.enriquecimento } : {}),
+    });
 
     if (!salvar || negocios.length === 0) {
-      res.json({ ok: true, ...resumoBase, listaId: null });
+      res.json({ ok: true, ...resumoBase(), listaId: null, leadsCriados: 0, duplicados: 0 });
       return;
     }
 
@@ -1056,95 +1052,142 @@ export function registerProspectRoutes(app, deps = {}) {
       if (!lista) throw falhar(404, 'Lista não encontrada.');
     } else {
       const nomeLista = `${segmento} — ${resultado.cidadeResolvida.nome}${resultado.cidadeResolvida.uf ? '/' + resultado.cidadeResolvida.uf : ''}`;
-      const existente = await prospectOne(tenantId, 'SELECT id FROM prospect_lists WHERE tenant_id=? AND origem=? AND nome=? ORDER BY created_at DESC LIMIT 1', [tenantId, origem, nomeLista]);
+      const existente = await prospectOne(
+        tenantId,
+        'SELECT id FROM prospect_lists WHERE tenant_id=? AND nome=? ORDER BY created_at DESC LIMIT 1',
+        [tenantId, nomeLista]
+      );
       if (existente) {
         listaId = existente.id;
       } else {
-        const descricao = origem === 'google_places' ? 'Negócios encontrados no Google Places.' : 'Negócios encontrados na fonte pública OpenStreetMap (© OpenStreetMap contributors, ODbL). Cobertura parcial.';
         const now = agoraIso();
         const id = prospectUid('plist');
-        await prospectQuery(tenantId, 'INSERT INTO prospect_lists (id, tenant_id, nome, descricao, origem, created_at, updated_at) VALUES (?,?,?,?,?,?,?)', [id, tenantId, nomeLista, descricao, origem, now, now]);
+        await prospectQuery(
+          tenantId,
+          'INSERT INTO prospect_lists (id, tenant_id, nome, descricao, origem, created_at, updated_at) VALUES (?,?,?,?,?,?,?)',
+          [id, tenantId, nomeLista, 'Empresas encontradas pela busca de prospecção.', origem, now, now]
+        );
         listaId = id;
       }
     }
 
-    const existentes = await prospectQuery(tenantId, 'SELECT nome, empresa, telefone, cidade, extras FROM prospect_leads WHERE tenant_id=?', [tenantId]);
-    const fonteIdsSet = new Set();
-    const telefonesSet = new Set();
-    const nomeCidadeSet = new Set();
-
+    const existentes = await prospectQuery(
+      tenantId,
+      'SELECT id, nome, empresa, telefone, cidade, extras FROM prospect_leads WHERE tenant_id=?',
+      [tenantId]
+    );
+    const porFonteId = new Map();
+    const porTelefone = new Map();
+    const porNomeCidade = new Map();
     for (const lead of existentes) {
       const extras = parseExtras(lead.extras);
-      if (extras.fonteId) fonteIdsSet.add(extras.fonteId);
+      if (extras.fonteId) porFonteId.set(extras.fonteId, lead.id);
       if (extras.placeId) {
-        fonteIdsSet.add(extras.placeId);
-        fonteIdsSet.add('google:' + extras.placeId);
+        porFonteId.set(extras.placeId, lead.id);
+        porFonteId.set('google:' + extras.placeId, lead.id);
       }
-      if (lead.telefone) telefonesSet.add(somenteDigitos(lead.telefone));
-      const key = normalizarTexto(lead.empresa || lead.nome) + '|' + normalizarTexto(lead.cidade);
-      nomeCidadeSet.add(key);
+      const telCanonico = telefoneCanonicoBR(lead.telefone);
+      if (telCanonico) porTelefone.set(telCanonico, lead.id);
+      porNomeCidade.set(normalizarTexto(lead.empresa || lead.nome) + '|' + normalizarTexto(lead.cidade), lead.id);
     }
 
     let leadsCriados = 0;
     let duplicados = 0;
-
     for (const neg of negocios) {
-      const fId = neg.fonteId;
-      const pId = neg.placeId;
-      const tel = somenteDigitos(neg.telefone || '');
+      const telCanonico = telefoneCanonicoBR(neg.telefone || '');
       const nCity = normalizarTexto(neg.empresa || neg.nome) + '|' + normalizarTexto(neg.cidade || cidade);
-
-      let isDup = false;
-      if (fId && fonteIdsSet.has(fId)) isDup = true;
-      if (pId) {
-        if (fonteIdsSet.has(pId) || fonteIdsSet.has('google:' + pId)) isDup = true;
-      }
-      if (tel && telefonesSet.has(tel)) isDup = true;
-      if (nomeCidadeSet.has(nCity)) isDup = true;
-
-      if (isDup) {
-        duplicados++;
+      const existenteId =
+        (neg.fonteId && porFonteId.get(neg.fonteId)) ||
+        (neg.placeId && (porFonteId.get(neg.placeId) || porFonteId.get('google:' + neg.placeId))) ||
+        (telCanonico && porTelefone.get(telCanonico)) ||
+        porNomeCidade.get(nCity);
+      if (existenteId) {
+        neg.leadId = existenteId;
+        duplicados += 1;
         continue;
       }
-
-      const extraObj = {
-        fonteId: fId,
-        placeId: pId,
-        endereco: neg.endereco,
-        site: neg.site,
-        instagram: neg.instagram,
-        telefoneTipo: neg.telefoneTipo,
-        avaliacao: neg.avaliacao,
-        statusNegocio: neg.statusNegocio,
-        tipos: neg.tipos,
-        lat: neg.lat,
-        lon: neg.lon,
-        atribuicao: resultado.atribuicao
-      };
-
-      await inserirLead(tenantId, {
+      const criado = await inserirLead(tenantId, {
         ...neg,
+        cidade: neg.cidade || resultado.cidadeResolvida.nome,
         listaId,
         origem,
-        extras: extraObj
+        extras: {
+          fonteId: neg.fonteId,
+          placeId: neg.placeId,
+          endereco: neg.endereco,
+          cep: neg.cep || '',
+          uf: neg.uf || resultado.cidadeResolvida.uf || '',
+          categoria: neg.categoria || segmento,
+          site: neg.site,
+          instagram: neg.instagram,
+          horario: neg.horario || '',
+          telefoneTipo: neg.telefoneTipo,
+          avaliacao: neg.avaliacao,
+          statusNegocio: neg.statusNegocio,
+          tipos: neg.tipos,
+          lat: neg.lat,
+          lon: neg.lon,
+        },
       });
-
-      if (fId) fonteIdsSet.add(fId);
-      if (pId) {
-        fonteIdsSet.add(pId);
-        fonteIdsSet.add('google:' + pId);
-      }
-      if (tel) telefonesSet.add(tel);
-      nomeCidadeSet.add(nCity);
-      leadsCriados++;
+      neg.leadId = criado.id;
+      if (neg.fonteId) porFonteId.set(neg.fonteId, criado.id);
+      if (telCanonico) porTelefone.set(telCanonico, criado.id);
+      porNomeCidade.set(nCity, criado.id);
+      leadsCriados += 1;
     }
 
     await registrarAtividade(tenantId, {
       tipo: 'busca_realizada',
-      descricao: `Busca "${segmento}" em ${cidade}: ${negocios.length} negócio(s), ${leadsCriados} lead(s) novo(s) via ${resultado.fonte}.`
+      descricao: `Busca "${segmento}" em ${cidade}: ${negocios.length} empresa(s), ${leadsCriados} lead(s) novo(s).`,
     });
 
-    res.json({ ok: true, ...resumoBase, leadsCriados, duplicados, listaId });
+    res.json({ ok: true, ...resumoBase(), leadsCriados, duplicados, listaId });
+  }));
+
+  // ------------------------------------------------- validação de WhatsApp
+  // Somente consulta ao expandir o card; nenhuma mensagem é enviada.
+  app.post('/api/prospect/whatsapp/validar', attachTenant, h(async (req, res) => {
+    const telefone = texto(req.body?.telefone, 30);
+    if (!telefone) throw falhar(400, 'Informe o telefone para consultar.');
+    const r = await validadorWhatsApp.validar(req.prospectTenantId, telefone, {
+      forcar: req.body?.forcar === true,
+    });
+    // Persiste o selo no lead (quando informado) para a lista já abrir com ele.
+    const leadId = texto(req.body?.leadId, 80);
+    if (leadId && r.status !== 'nao_verificado') {
+      const lead = await buscarLead(req.prospectTenantId, leadId);
+      if (lead) {
+        const extras = {
+          ...parseExtras(lead.extras),
+          whatsapp: { status: r.status, pushname: r.pushname || '', temFoto: Boolean(r.temFoto), checkedAt: r.checkedAt },
+        };
+        await prospectQuery(
+          req.prospectTenantId,
+          'UPDATE prospect_leads SET extras = ?, updated_at = ? WHERE tenant_id = ? AND id = ?',
+          [JSON.stringify(extras), agoraIso(), req.prospectTenantId, lead.id]
+        );
+      }
+    }
+    res.json({
+      ok: true,
+      whatsapp: {
+        status: r.status,
+        pushname: r.pushname || '',
+        temFoto: Boolean(r.temFoto),
+        fotoUrl: r.temFoto ? `/api/prospect/whatsapp/foto?telefone=${encodeURIComponent(telefone)}` : '',
+        checkedAt: r.checkedAt || null,
+        ...(r.motivo ? { motivo: r.motivo } : {}),
+      },
+    });
+  }));
+
+  app.get('/api/prospect/whatsapp/foto', attachTenant, h(async (req, res) => {
+    const telefone = texto(req.query?.telefone, 30);
+    const foto = telefone ? await validadorWhatsApp.foto(req.prospectTenantId, telefone) : null;
+    if (!foto) throw falhar(404, 'Sem foto de perfil disponível.');
+    res.setHeader('Content-Type', foto.contentType);
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.send(foto.buffer);
   }));
 
   // ---------------------------------------------------------------- relatórios

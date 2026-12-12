@@ -702,3 +702,91 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* Card de empresa (pequeno, expansível) */
+.pr-empresa-card {
+  background: var(--superficie);
+  border: 1px solid var(--linha);
+  border-radius: var(--raio-card);
+  box-shadow: var(--sombra-card);
+  overflow: hidden;
+  box-sizing: border-box;
+}
+.pr-empresa-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  background: none;
+  border: none;
+  cursor: pointer;
+  text-align: left;
+  font-family: inherit;
+  color: var(--tinta-1);
+  box-sizing: border-box;
+}
+.pr-empresa-head:hover { background: var(--rebaixo); }
+.pr-empresa-head:focus-visible { outline: 2px solid var(--acao); outline-offset: -2px; }
+.pr-empresa-avatar {
+  background: linear-gradient(135deg, #ff8a1f, #ea580c);
+  overflow: hidden;
+  padding: 0;
+}
+.pr-empresa-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.pr-empresa-resumo { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.pr-empresa-nome { font-size: 14.5px; line-height: 1.25; overflow-wrap: anywhere; }
+.pr-empresa-selo { display: flex; align-items: center; gap: 8px; flex: none; }
+.pr-empresa-chevron { transition: transform 0.18s ease; color: var(--tinta-2); }
+.pr-empresa-chevron.aberto { transform: rotate(180deg); }
+.pr-selo-valido { background: rgba(22, 163, 74, 0.14); color: #15803d; gap: 4px; }
+.pr-selo-sem { background: var(--rebaixo); color: var(--tinta-2); gap: 4px; }
+.pr-selo-nao-verificado { background: rgba(217, 119, 6, 0.14); color: #b45309; gap: 4px; }
+.pr-selo-verificando { background: var(--rebaixo); color: var(--tinta-2); gap: 4px; }
+.pr-empresa-detalhes {
+  border-top: 1px solid var(--linha);
+  padding: 14px 16px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.pr-empresa-perfil { display: flex; align-items: center; gap: 12px; }
+.pr-empresa-foto { width: 52px; height: 52px; border-radius: 50%; object-fit: cover; flex: none; }
+.pr-empresa-lista {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13.5px;
+  color: var(--tinta-1);
+}
+.pr-empresa-lista li { display: flex; align-items: flex-start; gap: 8px; overflow-wrap: anywhere; }
+.pr-empresa-lista svg { flex: none; margin-top: 2px; color: var(--tinta-2); }
+.pr-empresa-lista a { color: var(--acao); text-decoration: none; overflow-wrap: anywhere; }
+.pr-empresa-lista a:hover { text-decoration: underline; }
+.pr-empresa-revalidar { align-self: flex-start; min-height: 34px; padding: 6px 12px; font-size: 12.5px; }
+.pr-resultados-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+.pr-licencas { padding: 4px 2px 0; }
+.pr-licencas-link {
+  background: none;
+  border: none;
+  padding: 0;
+  font-family: inherit;
+  font-size: 11.5px;
+  color: var(--tinta-2);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.pr-licencas-texto { font-size: 11.5px; color: var(--tinta-2); max-width: 720px; line-height: 1.5; }
+@media (max-width: 640px) {
+  .pr-resultados-grid { grid-template-columns: 1fr; }
+  .pr-empresa-selo .pr-badge { font-size: 10.5px; padding: 2px 7px; }
+}

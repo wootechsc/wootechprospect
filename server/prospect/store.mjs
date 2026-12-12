@@ -75,6 +75,24 @@ if (!prospectPostgres()) {
       tipo TEXT NOT NULL, descricao TEXT NOT NULL DEFAULT '',
       extras TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS prospect_places (
+      id TEXT PRIMARY KEY, nome TEXT NOT NULL, nome_norm TEXT NOT NULL,
+      categoria TEXT NOT NULL DEFAULT '', cidade TEXT NOT NULL DEFAULT '',
+      cidade_norm TEXT NOT NULL DEFAULT '', uf TEXT NOT NULL DEFAULT '',
+      endereco TEXT NOT NULL DEFAULT '', cep TEXT NOT NULL DEFAULT '',
+      telefone TEXT NOT NULL DEFAULT '', telefones TEXT NOT NULL DEFAULT '[]',
+      site TEXT NOT NULL DEFAULT '', email TEXT NOT NULL DEFAULT '',
+      socials TEXT NOT NULL DEFAULT '[]', lat REAL, lon REAL, confianca REAL,
+      release TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT ''
+    );
+    CREATE TABLE IF NOT EXISTS prospect_whatsapp_checks (
+      tenant_id TEXT NOT NULL, telefone TEXT NOT NULL, status TEXT NOT NULL,
+      chat_id TEXT NOT NULL DEFAULT '', pushname TEXT NOT NULL DEFAULT '',
+      tem_foto INTEGER NOT NULL DEFAULT 0, checked_at TEXT NOT NULL,
+      expires_at TEXT NOT NULL, PRIMARY KEY (tenant_id, telefone)
+    );
+    CREATE INDEX IF NOT EXISTS idx_prospect_places_cidade_categoria
+      ON prospect_places (cidade_norm, uf, categoria);
     CREATE INDEX IF NOT EXISTS idx_prospect_leads_tenant_status ON prospect_leads (tenant_id, status);
     CREATE INDEX IF NOT EXISTS idx_prospect_leads_tenant_lista ON prospect_leads (tenant_id, lista_id);
     CREATE INDEX IF NOT EXISTS idx_prospect_activities_tenant_created ON prospect_activities (tenant_id, created_at);

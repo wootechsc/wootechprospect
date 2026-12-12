@@ -120,11 +120,10 @@ try {
   assert.equal(rel.json.leadsPorOrigem.find((r) => r.origem === 'importacao_csv').total, 2);
   assert.equal(rel.json.leadsPorCidade.find((r) => r.cidade === 'Palhoça').total, 2);
 
-  // Busca SEM chave: funciona via OpenStreetMap, com atribuição ODbL.
+  // Busca SEM chave; nenhuma fonte nomeada na resposta.
   const busca = await api('POST', '/api/prospect/search', { body: { segmento: 'barbearia', cidade: 'Palhoça' } });
   assert.equal(busca.status, 200);
-  assert.equal(busca.json.fonte, 'openstreetmap');
-  assert.match(busca.json.atribuicao, /ODbL/);
+  assert.equal(busca.json.cobertura, 'parcial'); assert.ok(!JSON.stringify(busca.json).match(/openstreetmap|overpass|overture/i));
   assert.equal(busca.json.total, 1);
   assert.equal(busca.json.leadsCriados, 1);
   const busca2 = await api('POST', '/api/prospect/search', { body: { segmento: 'barbearia', cidade: 'Palhoça' } });

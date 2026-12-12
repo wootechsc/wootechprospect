@@ -154,7 +154,7 @@ const server = app.listen(0, async () => {
     assert.equal(data1.leadsCriados, 3);
     assert.equal(data1.duplicados, 0);
     assert.ok(data1.listaId);
-    assert.ok(data1.atribuicao.includes('ODbL'));
+    assert.ok(!JSON.stringify(data1).match(/openstreetmap|overpass|overture/i), 'nenhuma fonte nomeada na resposta');
     assert.ok(data1.avisos.length > 0);
 
     const res2 = await fetch(`${base}/api/prospect/search`, {
@@ -171,7 +171,7 @@ const server = app.listen(0, async () => {
       headers: { 'x-test-tenant': 'tenant-A' }
     });
     const data3 = await res3.json();
-    assert.ok(data3.listas.some(l => l.origem === 'openstreetmap' && l.totalLeads === 3));
+    assert.ok(data3.listas.some(l => l.origem === 'busca_empresas' && l.totalLeads === 3));
 
     const res4 = await fetch(`${base}/api/prospect/dashboard`, {
       headers: { 'x-test-tenant': 'tenant-A' }

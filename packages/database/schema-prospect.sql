@@ -114,3 +114,57 @@ CREATE INDEX IF NOT EXISTS idx_prospect_campaigns_tenant_status ON prospect_camp
 CREATE INDEX IF NOT EXISTS idx_prospect_campaign_leads_campaign_status ON prospect_campaign_leads (campaign_id, status);
 CREATE INDEX IF NOT EXISTS idx_prospect_campaign_leads_proximo ON prospect_campaign_leads (tenant_id, proximo_envio_at);
 CREATE INDEX IF NOT EXISTS idx_prospect_activities_tenant_created ON prospect_activities (tenant_id, created_at);
+
+-- ============================================================================
+-- Base de referência de empresas (dado compartilhado entre tenants, leitura
+-- controlada pelo backend; ingestão mensal via scripts/places/). Não é dado
+-- de tenant: sem tenant_id. RLS habilitada com leitura para a role da
+-- aplicação; escrita só pela ingestão (mesma role, via script) — o backend
+-- nunca expõe escrita desta tabela em rota pública.
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS prospect_places (
+  id TEXT PRIMARY KEY,
+  nome TEXT NOT NULL,
+  nome_norm TEXT NOT NULL,
+  categoria TEXT NOT NULL DEFAULT '',
+  cidade TEXT NOT NULL DEFAULT '',
+  cidade_norm TEXT NOT NULL DEFAULT '',
+  uf TEXT NOT NULL DEFAULT '',
+  endereco TEXT NOT NULL DEFAULT '',
+  cep TEXT NOT NULL DEFAULT '',
+  telefone TEXT NOT NULL DEFAULT '',
+  telefones TEXT NOT NULL DEFAULT '[]',
+  site TEXT NOT NULL DEFAULT '',
+  email TEXT NOT NULL DEFAULT '',
+  socials TEXT NOT NULL DEFAULT '[]',
+  lat DOUBLE PRECISION,
+  lon DOUBLE PRECISION,
+  confianca DOUBLE PRECISION,
+  release TEXT NOT NULL DEFAULT '',
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_prospect_places_cidade_categoria
+  ON prospect_places (cidade_norm, uf, categoria, confianca DESC);
+CREATE INDEX IF NOT EXISTS idx_prospect_places_nome_norm
+  ON prospect_places (nome_norm);
+ALTER TABLE prospect_places ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS prospect_places_leitura ON prospect_places;
+CREATE POLICY prospect_places_leitura ON prospect_places
+  FOR SELECT USING (true);
+DROP POLICY IF EXISTS prospect_places_ingestao ON prospect_places;
+CREATE POLICY prospect_places_ingestao ON prospect_places
+  FOR ALL USING (true) WITH CHECK (true);
+
+-- Cache de validação de WhatsApp por tenant (7 dias). Foto NUNCA é gravada:
+-- só status, chat_id canônico, pushname (quando retorna) e tem_foto.
+CREATE TABLE IF NOT EXISTS prospect_whatsapp_checks (
+  tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  telefone TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('valido', 'sem_whatsapp')),
+  chat_id TEXT NOT NULL DEFAULT '',
+  pushname TEXT NOT NULL DEFAULT '',
+  tem_foto SMALLINT NOT NULL DEFAULT 0,
+  checked_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  expires_at TIMESTAMPTZ NOT NULL,
+  PRIMARY KEY (tenant_id, telefone)
+);
