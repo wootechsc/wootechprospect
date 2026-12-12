@@ -4,6 +4,7 @@
  *
  * 1. Applies packages/database/schema.sql (SaaS Multi-Tenant, Auth, RBAC, WhatsApp, RAG, Outbox)
  * 2. Applies packages/database/schema-operational.sql (Catalog, Proposals, Agenda, Orders, Finance, Tracking)
+ * 2b. Applies packages/database/schema-prospect.sql (Prospecção: listas, leads, campanhas)
  * 3. Applies packages/database/rls.sql (Row-Level Security policies)
  * 4. Migrates all existing local data from data/crm.sqlite idempotently into PostgreSQL
  * 5. Reports created tables and row counts
@@ -55,6 +56,10 @@ async function run() {
     console.log('2/5 Aplicando schema operacional (packages/database/schema-operational.sql)...');
     const opSchemaSql = fs.readFileSync(path.join(ROOT, 'packages', 'database', 'schema-operational.sql'), 'utf8');
     await client.query(opSchemaSql);
+
+    console.log('2b/5 Aplicando schema de prospecção (packages/database/schema-prospect.sql)...');
+    const prospectSchemaSql = fs.readFileSync(path.join(ROOT, 'packages', 'database', 'schema-prospect.sql'), 'utf8');
+    await client.query(prospectSchemaSql);
 
     // RLS is applied AFTER the data migration: FORCE RLS also applies to the
     // table owner, so inserting legacy rows under RLS would be denied unless a
@@ -596,6 +601,11 @@ async function run() {
       description: 'Row-level security policies and helpers',
       sql: rlsSql,
     });
+    await recordMigration(client, {
+      version: '004_prospect_schema',
+      description: 'Prospecção: listas, leads, sequências, campanhas e atividades',
+      sql: prospectSchemaSql,
+    });
 
     const requiredTables = [
       'tenants',
@@ -615,6 +625,13 @@ async function run() {
       'messages',
       'products',
       'fin_entries',
+      'prospect_lists',
+      'prospect_leads',
+      'prospect_sequences',
+      'prospect_sequence_steps',
+      'prospect_campaigns',
+      'prospect_campaign_leads',
+      'prospect_activities',
       'schema_migrations',
     ];
     const schemaCheck = await verifySchema(client, requiredTables);

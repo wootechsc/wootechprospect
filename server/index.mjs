@@ -75,6 +75,7 @@ import { registerBillingRoutes } from './saas/payment-gateways.mjs';
 import { registerAiHubRagRoutes } from './saas/ai-hub-rag.mjs';
 import { registerVerticalsOnboardingNotificationRoutes } from './saas/verticals-onboarding-notifications.mjs';
 import { registerWebhooksMarketplaceAndV1Routes } from './saas/webhooks-marketplace-api.mjs';
+import { registerProspectRoutes } from './prospect/routes.mjs';
 import { storageConfigSummary } from '../packages/database/config.mjs';
 import { healthcheck as pgHealthcheck } from '../packages/database/pg-pool.mjs';
 
@@ -203,6 +204,9 @@ registerBillingRoutes(app);
 registerAiHubRagRoutes(app);
 registerVerticalsOnboardingNotificationRoutes(app);
 registerWebhooksMarketplaceAndV1Routes(app);
+
+// --- Prospecção (listas, leads, campanhas/sequências, busca, relatórios) ---
+registerProspectRoutes(app);
 
 // --- Indicadores Unificados (Single Source of Truth) ---
 app.get('/api/metrics/unified', async (req, res) => {
