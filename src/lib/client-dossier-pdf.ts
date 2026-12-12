@@ -85,7 +85,7 @@ export function buildClient360PrintHtml(payload: Client360Payload, themeId: A4Th
   const theme = getA4Theme(themeId);
   const c = payload.contact;
   const d = (c.dossier || {}) as Record<string, any>;
-  const sysName = payload.systemConfig?.systemName || 'Wootech CRM';
+  const sysName = payload.systemConfig?.systemName || 'WooTech Prospect';
   const opName = payload.systemConfig?.operatorName || 'Equipe Comercial';
   const nowStr = new Date().toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
   const pipelineVal = payload.proposals

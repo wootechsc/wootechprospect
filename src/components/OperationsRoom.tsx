@@ -1024,7 +1024,7 @@ export const OperationsRoom: React.FC<OperationsRoomProps> = ({
             className="ops-iso-svg"
             viewBox="0 0 1240 690"
             role="img"
-            aria-label="Planta baixa isométrica de 6 salas da operação ZapFlow"
+            aria-label="Planta baixa isométrica de 6 salas da operação WooTech Prospect"
           >
             <defs>
               <linearGradient id="opsFloorTop" x1="0%" y1="0%" x2="100%" y2="100%">

@@ -7,7 +7,7 @@ export interface WootechLogoProps {
   surface?: 'auto' | 'dark' | 'light';
   /** Icon height in pixels (used for icon mode or scaling) */
   size?: number;
-  /** Subtitle below WOOTECH (default: 'CRM EMPRESARIAL') */
+  /** Subtitle below WOOTECH (default: 'PROSPECT' — nunca 'CRM EMPRESARIAL') */
   subtitle?: string;
   onClick?: () => void;
   title?: string;
@@ -15,8 +15,8 @@ export interface WootechLogoProps {
 }
 
 /**
- * Official Wootech CRM brand mark.
- * Preserves the pixelated orange-gradient W symbol, WOOTECH wordmark, and CRM signature.
+ * Official WooTech Prospect brand mark.
+ * Preserves the pixelated orange-gradient W symbol, WOOTECH wordmark, and PROSPECT signature.
  */
 export function WootechMark({ size = 38, className = '' }: { size?: number; className?: string }) {
   const uid = useId().replace(/:/g, '');
@@ -71,9 +71,9 @@ export function WootechLogo({
   variant = 'stacked',
   surface = 'auto',
   size = 36,
-  subtitle = 'CRM EMPRESARIAL',
+  subtitle = 'PROSPECT',
   onClick,
-  title = 'Wootech CRM',
+  title = 'WooTech Prospect',
   className = '',
 }: WootechLogoProps) {
   const wooColor =

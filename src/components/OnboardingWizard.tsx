@@ -38,7 +38,7 @@ export function OnboardingWizard({ data, initialStep = 'perfil', onClose, onFini
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
-  const [systemName, setSystemName] = useState('Wootech CRM');
+  const [systemName, setSystemName] = useState('WooTech Prospect');
   const [operatorName, setOperatorName] = useState('');
   const [operatorEmail, setOperatorEmail] = useState('');
   const [defaultNiche, setDefaultNiche] = useState('geral');
@@ -58,7 +58,7 @@ export function OnboardingWizard({ data, initialStep = 'perfil', onClose, onFini
     const out = await r.json();
     if (out.ok) {
       if (out.config) {
-        setSystemName(out.config.systemName || 'Wootech CRM');
+        setSystemName(out.config.systemName || 'WooTech Prospect');
         setOperatorName(out.config.operatorName || '');
         setOperatorEmail(out.config.operatorEmail || '');
         setDefaultNiche(out.config.defaultNiche || 'geral');
@@ -174,13 +174,13 @@ export function OnboardingWizard({ data, initialStep = 'perfil', onClose, onFini
   };
 
   return (
-    <div className="onb-overlay" role="dialog" aria-modal="true" aria-label="Primeiros passos do Wootech CRM">
+    <div className="onb-overlay" role="dialog" aria-modal="true" aria-label="Primeiros passos do WooTech Prospect">
       <div className="onb-shell">
         <aside className="onb-rail">
           <div className="onb-rail-top">
             <span className="onb-brand">
               <ZapFlowLogo size={28} />
-              <strong>{systemName || 'Wootech CRM'}</strong>
+              <strong>{systemName || 'WooTech Prospect'}</strong>
             </span>
             <p className="onb-rail-desc">Configure o essencial em etapas curtas. Qualquer passo pode ser pulado e ajustado depois em Conexões.</p>
           </div>
@@ -238,7 +238,7 @@ export function OnboardingWizard({ data, initialStep = 'perfil', onClose, onFini
                 <div className="sys-form-grid">
                   <label className="sys-field">
                     <span>Nome do sistema</span>
-                    <input required value={systemName} onChange={(e) => setSystemName(e.target.value)} placeholder="Wootech CRM" />
+                    <input required value={systemName} onChange={(e) => setSystemName(e.target.value)} placeholder="WooTech Prospect" />
                   </label>
                   <label className="sys-field">
                     <span>Seu nome</span>
@@ -267,23 +267,23 @@ export function OnboardingWizard({ data, initialStep = 'perfil', onClose, onFini
               <p className="onb-kicker mono">PASSO 2 DE 4 · WHATSAPP</p>
               <h1>Conecte o WhatsApp da operação.</h1>
               <p className="onb-sub">
-                Duas formas: a <strong>API oficial da Meta</strong> (recomendada para CRM) ou o <strong>QR Code (Baileys)</strong> para testar rápido.
+                Duas formas: a <strong>API do Meta</strong> (recomendada para produção) ou a <strong>API não oficial via QR Code</strong> para testar rápido.
               </p>
               <div className="onb-wa-warn" role="note">
                 <AlertTriangle size={18} />
                 <div>
-                  <strong>Baileys não é oficial.</strong>
+                  <strong>A conexão via QR Code não é oficial.</strong>
                   <p>
                     Ele imita o WhatsApp Web e não tem aval da Meta. Disparo em massa, muita mensagem automática ou contato que não te conhece
-                    pode <strong>bloquear o número</strong>. Para operar um CRM de verdade use a <strong>WhatsApp Cloud API (oficial)</strong> em
-                    Conexões → WhatsApp → Meta. Se for usar o QR, use um número secundário e não faça disparo para lista fria.
+                    pode <strong>bloquear o número</strong>. Para operar em produção use a <strong>API do Meta</strong> em
+                    Configurações → WhatsApp → API do Meta. Se for usar o QR, use um número secundário e não faça disparo para lista fria.
                   </p>
                 </div>
               </div>
               <div className="onb-card">
                 <div className="sys-native-row">
                   <div>
-                    <strong>Baileys (QR Code local · não oficial)</strong>
+                    <strong>API não oficial — QR Code direto</strong>
                     <p>
                       {data.whatsapp.connectedUser
                         ? `Conectado como ${data.whatsapp.connectedUser.name}`

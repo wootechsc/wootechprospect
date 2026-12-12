@@ -1902,7 +1902,7 @@ export function FinanceModule({
               <div>
                 <span className="proposal-kicker">REVISÃO DE FECHAMENTO · ÚLTIMOS {days} DIAS</span>
                 <h3>Relatório Financeiro Gerencial</h3>
-                <p>Emitido em {fmtDate(ov?.asOf)} · {bootstrapData?.workspaceProfile?.businessName || 'Wootech CRM'}</p>
+                <p>Emitido em {fmtDate(ov?.asOf)} · {bootstrapData?.workspaceProfile?.businessName || 'WooTech Prospect'}</p>
               </div>
               <button type="button" className="btn btn-acao" onClick={openExecutiveReport}>
                 <Printer size={14} /> Exportar PDF A4

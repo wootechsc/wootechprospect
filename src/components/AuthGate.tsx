@@ -146,16 +146,16 @@ export const AuthGate: React.FC<AuthGateProps> = ({ initialized, onAuthenticated
     const railSteps = [
       { id: 'conta', label: 'Conta admin', sub: 'Acesso protegido da operação', icon: <Lock size={15} />, state: step === 1 ? 'active' : 'done' },
       { id: 'empresa', label: 'Perfil da empresa', sub: 'Ficha que guia os agentes', icon: <Building2 size={15} />, state: step === 2 ? 'active' : '' },
-      { id: 'whatsapp', label: 'WhatsApp', sub: 'Baileys, WAHA ou Meta', icon: <MessageSquare size={15} />, state: '' },
+      { id: 'whatsapp', label: 'WhatsApp', sub: 'API não oficial ou API do Meta', icon: <MessageSquare size={15} />, state: '' },
       { id: 'ia', label: 'IA (BYOK)', sub: 'Provedor e modelo', icon: <Sparkles size={15} />, state: '' },
       { id: 'pix', label: 'Checkout / Pix', sub: 'Recebimento direto', icon: <CreditCard size={15} />, state: '' },
     ];
     return (
-      <div className="onb-overlay is-setup" role="main" aria-label="Instalação do Wootech CRM">
+      <div className="onb-overlay is-setup" role="main" aria-label="Instalação do WooTech Prospect">
         <div className="onb-shell">
           <aside className="onb-rail">
             <div className="onb-rail-top">
-              <WootechLogo variant="horizontal" size={32} subtitle="CRM EMPRESARIAL" />
+              <WootechLogo variant="horizontal" size={32} subtitle="PROSPECT" />
               <p className="onb-rail-desc">
                 Primeiro a conta administradora e o perfil da empresa. Depois WhatsApp, IA e Pix, cada um ajustável em Configurações.
               </p>
@@ -184,7 +184,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ initialized, onAuthenticated
                   <strong>Modo visualização.</strong>{' '}
                   {previewDone
                     ? 'Tudo certo: numa instalação nova, aqui a conta seria criada e o onboarding seguiria para o WhatsApp. Nada foi salvo.'
-                    : 'É assim que a instalação aparece para quem abre o Wootech CRM pela primeira vez. Nada do que você digitar aqui é salvo.'}{' '}
+                    : 'É assim que a instalação aparece para quem abre o WooTech Prospect pela primeira vez. Nada do que você digitar aqui é salvo.'}{' '}
                   <a href="/">Voltar ao painel</a>
                 </div>
               )}
@@ -194,7 +194,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ initialized, onAuthenticated
                   <form className="auth-form" onSubmit={handleNextStep}>
                     <div className="auth-head">
                       <h1>Proteja sua instalação</h1>
-                      <p>Crie a conta administradora do Wootech CRM. Depois desta etapa, o cadastro público fica bloqueado permanentemente.</p>
+                      <p>Crie a conta administradora do WooTech Prospect. Depois desta etapa, o cadastro público fica bloqueado permanentemente.</p>
                     </div>
 
                     {error && <div className="auth-error" role="alert">{error}</div>}
@@ -365,7 +365,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ initialized, onAuthenticated
                         <a href="/termos-de-uso.html" target="_blank" rel="noreferrer">
                           Termos de Uso
                         </a>
-                        . Sei que provedores não oficiais (Baileys/WAHA) dependem das políticas do WhatsApp e sou responsável pelos dados dos meus clientes (LGPD).
+                        . Sei que conexões via API não oficial dependem das políticas do WhatsApp e sou responsável pelos dados dos meus clientes (LGPD).
                       </span>
                     </label>
 
@@ -387,7 +387,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ initialized, onAuthenticated
     );
   }
 
-  // Split-Screen Exclusive Wootech CRM Login
+  // Split-Screen Exclusive WooTech Prospect Login
   return (
     <div
       style={{
@@ -399,7 +399,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ initialized, onAuthenticated
       }}
       className="wt-login-split"
     >
-      {/* Lado Esquerdo: Fundo Grafite + Logo Oficial Wootech CRM + Identidade Laranja */}
+      {/* Lado Esquerdo: Fundo Grafite + Logo Oficial WooTech Prospect + Identidade Laranja */}
       <section
         style={{
           position: 'relative',
@@ -413,7 +413,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ initialized, onAuthenticated
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <WootechLogo variant="horizontal" surface="dark" size={38} subtitle="CRM EMPRESARIAL" />
+          <WootechLogo variant="horizontal" surface="dark" size={38} subtitle="PROSPECT" />
           <span
             style={{
               display: 'inline-flex',
@@ -456,16 +456,16 @@ export const AuthGate: React.FC<AuthGateProps> = ({ initialized, onAuthenticated
               color: '#FFFFFF',
             }}
           >
-            Centralize vendas, WhatsApp e inteligência artificial em um único CRM.
+            Centralize vendas, WhatsApp e inteligência artificial em uma única plataforma.
           </h2>
           <p style={{ fontSize: 15, lineHeight: 1.6, color: '#9CA3AF', marginBottom: 28 }}>
-            Gerencie instâncias Baileys, WAHA, Meta Cloud API e Evolution com funil comercial, propostas A4, financeiro e agentes autônomos.
+            Gerencie suas instâncias de WhatsApp (API não oficial e API do Meta) com funil comercial, propostas A4, financeiro e agentes autônomos.
           </p>
 
           <div style={{ display: 'grid', gap: 12 }}>
             {[
-              'Multi-provedores WhatsApp simultâneos com isolamento multi-tenant',
-              'Central de conversas, pipeline comercial, propostas e agenda integrados',
+              'Múltiplas conexões de WhatsApp simultâneas com isolamento entre empresas',
+              'Central de conversas, funil comercial, propostas e agenda integrados',
               'Sessão HttpOnly, criptografia AES-256-GCM e proteção CSRF nativa',
             ].map((item) => (
               <div key={item} style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13.5, color: '#E5E7EB' }}>
@@ -491,7 +491,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ initialized, onAuthenticated
         </div>
 
         <div style={{ fontSize: 12, color: '#6B7280', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-          <span>© {new Date().getFullYear()} Wootech CRM</span>
+          <span>© {new Date().getFullYear()} WooTech Prospect</span>
           <span>Segurança corporativa · LGPD</span>
         </div>
       </section>
@@ -510,7 +510,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ initialized, onAuthenticated
         <div style={{ width: '100%', maxWidth: 400 }}>
           <div style={{ marginBottom: 28 }}>
             <h1 style={{ fontSize: 26, fontWeight: 800, letterSpacing: '-0.025em', color: '#171717', marginBottom: 6 }}>
-              Entrar no Wootech CRM
+              Entrar no WooTech Prospect
             </h1>
             <p style={{ fontSize: 14, color: '#667085' }}>
               Informe suas credenciais para acessar o painel da sua empresa.
