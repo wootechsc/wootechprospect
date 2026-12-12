@@ -1,135 +1,127 @@
-# Deploy WooTech Prospect
+# Deploy WooTech Prospect — runbook de subida
 
-**Runbook de Implantação em Produção**
-*Status: Nada executado. Documento baseado em fatos atuais.*
+**Domínio final (decisão Paulo 2026-12-12): `wooprospect.wootech.com.br`**
+**Status 2026-12-12: preparação completa, stack NÃO subida.** Falta o banco
+Supabase (acesso em providenciamento pelo Paulo; não existe conector
+`custom.supabase` registrado nesta máquina).
 
-## 1. Pré-requisitos e Variáveis de Ambiente
+## Estado verificado em 2026-12-12 (DevOps)
 
-### Variáveis Obrigatórias
-*   `STORAGE_BACKEND=postgres`
-*   `DATABASE_URL`: String de conexão do pooler do Supabase (com `?sslmode=require` ou `PG_SSL=true`).
-*   `ZAPFLOW_MASTER_KEY`: 64 caracteres hexadecimais. Gere com `openssl rand -hex 32`. Deve ser idêntica para App e Worker. Fora do repositório.
-*   `WAHA_API_KEY`: Chave da API WAHA.
-*   `APP_DOMAIN`: Domínio público (ex: `prospect.wootech.com.br`).
-*   `APP_IMAGE_TAG`: SHA completo do commit (ex: `abc123...`). **Não use `latest` em produção.**
-*   `WAHA_IMAGE_TAG`: Tag fixa da imagem WAHA.
+- **DNS:** `wooprospect.wootech.com.br` → A `207.58.153.219`, proxied=false
+  (confirmado por DoH público, TTL 300). Nada a criar no Cloudflare.
+- **Host livre:** nenhum router Traefik atual usa esse host e não existe stack
+  `wootechprospect` no Portainer (9 stacks ativas: woo-storage, woo-freeai,
+  wooimob, woocrm2, woobaroficial, condo360, notasai1, geotrack, woojuris —
+  nenhuma deve ser tocada por esta subida).
+- **RAM do nó** (`woo-core-01`, 4 CPUs): total 5.931 MiB; 32 containers
+  somando ~4.388 MiB de uso (Voicebox do woocrm2 sozinho ~2.765 MiB) =>
+  ~1,5 GiB livres antes do SO. Limites desta stack somam 1.536 MiB
+  (app 512 + worker 384 + WAHA 512 + Valkey 128; reservas 384 MiB).
+  **Remedir imediatamente antes de subir** e vigiar OOM dos vizinhos.
+- **Imagem:** `ghcr.io/wootechsc/wootechprospect` publicada pelo CI em
+  `:latest` e `:<sha_completo>`. Em produção, `APP_IMAGE_TAG` = SHA completo
+  do commit mergeado que vai subir (nunca `latest`).
+- **WAHA pinada:** `devlikeapro/waha:latest-2026.11.1` — mesmo digest já
+  rodando no nó (woocrm2/woojuris), sem pull novo. A tag `2025.2.1` citada
+  antes **não existe** no Docker Hub (404 verificado).
+- **Supabase:** usado só como Postgres via `DATABASE_URL` (pooler). O app tem
+  auth própria; `SUPABASE_*`/`NEXT_PUBLIC_*` não são lidas — não cadastrar.
+  Áudio, se houver, vai para MinIO, nunca Supabase (regra permanente).
 
-### Notas sobre Supabase
-*   Uso exclusivo do Postgres. Módulos de Auth e Storage do Supabase **não** são utilizados.
-*   Variáveis `SUPABASE_*` e `NEXT_PUBLIC_*` do Supabase são ignoradas pelo app.
+## Envs exatas da stack (só nomes; valores no Portainer/cofre, nunca no repo)
 
-## 2. Ordem de Execução
+Obrigatórias ao criar a stack:
 
-1.  Configurar DNS
-2.  Provisão Supabase e Schema
-3.  Obter Imagem pelo SHA
-4.  Deploy da Stack Portainer
-5.  Validação de Saúde (Health Checks)
-6.  Criação do Primeiro Admin
+| Env | Valor esperado |
+|---|---|
+| `DATABASE_URL` | connection string do **pooler** do Supabase (com senha) |
+| `ZAPFLOW_MASTER_KEY` | 64 hex (`openssl rand -hex 32`), mesma no app e no worker, guardada fora do repo — perder/trocar quebra segredos cifrados |
+| `WAHA_API_KEY` | chave gerada p/ este WAHA, mesma no app e no serviço WAHA |
+| `APP_IMAGE_TAG` | SHA completo do CI (ex.: o merge que contém esta stack) |
 
-## 3. Configuração de DNS
+Opcional: `WAHA_IMAGE_TAG` (default `latest-2026.11.1`).
 
-*   **Domínio Atual:** `wooprospect.wootech.com.br` (A já registrado).
-*   **Domínio Alternativo:** `prospect.wootech.com.br`.
-    *   *Ação:* Requer registro de novo registro `A` apontando para o IP do servidor Portainer **antes** do deploy.
-    *   *Alerta:* Sem o registro `A`, a emissão do certificado Let's Encrypt falhará.
+Fixas no arquivo da stack (não cadastrar): `NODE_ENV=production`,
+`STORAGE_BACKEND=postgres`, `HOST=0.0.0.0`, `PORT=4180`,
+`APP_URL=https://wooprospect.wootech.com.br`, `TRUST_PROXY`, `TZ=America/Sao_Paulo`,
+`PG_SSL=true`, `PG_POOL_MAX` (10 app / 5 worker),
+`REDIS_URL=redis://wootech-redis:6379`,
+`WAHA_BASE_URL=http://wootech-waha:3000`, `META_GRAPH_API_VERSION=v21.0`,
+`BAILEYS_MAX_SESSIONS=10` (teto inicial; subir só medindo RAM/sessão).
+Lista completa comentada em `.env.example`.
 
-## 4. Banco de Dados (Supabase)
+## Ordem de subida (quando o Supabase estiver acessível)
 
-### Passo A: Criação
-1.  Criar projeto Supabase (conta Paulo).
-2.  Copiar Token pela tela segura.
-3.  Configurar `DATABASE_URL` apontando para o **pooler** com SSL ativo.
+1. **Supabase:** criar o projeto (conta do Paulo) e obter a `DATABASE_URL`
+   do **pooler** (não a conexão direta) pela tela segura/cofre. Conferir
+   backup/PITR do plano antes de dado real.
+2. **Schema:** com `DATABASE_URL` + `PG_SSL=true` no ambiente de um checkout
+   ou container da imagem do SHA escolhido:
+   ```bash
+   npm run db:setup      # schema.sql + schema-operational.sql + rls.sql (versões 001–003)
+   npm run db:test:live  # valida conexão/pooler/SSL
+   ```
+   Opcional: `npm run db:provision-role` (exige `ZAPFLOW_APP_PASSWORD`).
+   Em banco novo não há SQLite p/ migrar; se existir `data/crm.sqlite`, o
+   setup migra — conferir antes.
+3. **Envs:** gerar `ZAPFLOW_MASTER_KEY` e `WAHA_API_KEY`, guardar no cofre e
+   cadastrar as 4 envs obrigatórias na criação da stack (passo 4). Nenhum
+   valor em arquivo, chat ou relatório.
+4. **Stack:** criar no Portainer (endpoint `primary`, Swarm) a stack
+   **`wootechprospect`** a partir de
+   `infrastructure/swarm/stack-wootech-portainer.yml` (UI ou
+   `POST /api/stacks/create/swarm/string?endpointId=1`), com as envs do
+   passo 3. Antes: remediar RAM livre do nó; se o Voicebox estiver acima de
+   ~2,7 GiB, adiar ou reduzir limites. Não tocar nas stacks existentes.
+5. **Saúde:** aguardar os 4 serviços `healthy` (app `/api/health`, WAHA
+   `/ping`, Valkey `PING`, worker processo vivo) e validar de fora:
+   `GET https://wooprospect.wootech.com.br/api/health` (200, certificado
+   Let's Encrypt emitido pelo Traefik), `/api/health/db` (Postgres ok) e
+   `/api/auth/status`. Se o certificado falhar, conferir DNS/proxied=false
+   antes de mexer na stack.
+6. **Admin:** abrir `https://wooprospect.wootech.com.br` e criar o primeiro
+   admin na tela de setup (`POST /api/auth/setup` trava após o 1º usuário;
+   tenant padrão `ten_default` é garantido pelo backend). Fazer isso
+   imediatamente após o passo 5 — a tela de setup é pública até lá.
+7. **Testes de aceite:** login/logout; isolamento entre tenants (2º tenant de
+   teste não vê dados do 1º); 1 instância WhatsApp API não oficial (QR,
+   enviar/receber, ack, reconexão e sessão persistindo após restart do
+   serviço); restart da stack sem perda (volumes `wootech_data`,
+   `wootech_waha_sessions`, `wootech_redis_data`); RAM dos 4 serviços e dos
+   vizinhos (woocrm2/woobar/woojuris) após 30–60 min.
 
-### Passo B: Aplicação de Schema
-Execute no servidor do app:
-```bash
-npm run db:setup
-```
-*   Aplica `packages/database/schema.sql`, `schema-operational.sql` e `rls.sql`.
-*   Registra versões 001, 002, 003 em `schema_migrations`.
-*   *Nota:* Se existir `data/crm.sqlite` local antigo, migra dados. Em banco novo, ignora.
+## Lacunas e avisos
 
-### Passo C: Validação
-```bash
-npm run db:test:live
-```
+- **Scheduler fora da stack:** `apps/scheduler` usa SQLite local, incompatível
+  com o Postgres compartilhado. Não subir até migrar.
+- **Volume `wootech_data` é dado de produção:** módulos legados ainda usam
+  SQLite em `/app/data` mesmo com Postgres. Incluir no backup junto com o
+  Supabase; perder o volume corrompe dados legados e sessões Baileys.
+- **RLS parcial:** isolamento real é no backend. Nunca expor o Supabase
+  direto ao front sem completar as policies.
+- **Anti-ban:** antes de qualquer disparo, configurar limite diário, janela
+  e opt-out nas instâncias (API não oficial).
 
-### Passo D: Opcional (Provision Role)
-Se necessário criar role específico:
-```bash
-npm run db:provision-role # Exige ZAPFLOW_APP_PASSWORD
-```
+## Rollback
 
-## 5. Imagem Docker
+- **App:** voltar `APP_IMAGE_TAG` ao SHA anterior na stack e redeployar
+  (update `stop-first`, 1 réplica).
+- **Banco:** sem rollback automático de schema — restaurar backup/PITR do
+  Supabase. Por isso o passo 1 confere backup antes do primeiro `db:setup`
+  em banco com dados.
+- **Stack inteira:** remover só a stack `wootechprospect` (volumes ficam;
+  apagar volume é decisão separada, com backup conferido).
 
-*   Repositório: `ghcr.io/wootechsc/wootechprospect`
-*   Tags publicadas pelo CI: `:latest` e `:<sha_completo>`.
-*   **Ação:** Identificar o SHA completo do build atual e definir `APP_IMAGE_TAG=<sha>`.
+## Checklist do que falta para subir
 
-## 6. Deploy da Stack Portainer
-
-**Arquivo:** `infrastructure/swarm/stack-wootech-portainer.yml`
-
-### Componentes da Stack
-*   **App:** Node/Express + Vite.
-*   **Worker Baileys** e **WAHA** (imagem pinada por `WAHA_IMAGE_TAG`).
-*   **Valkey:** Cache/Cache.
-*   **Rede:** `woo-network` (externa).
-*   **Traefik:** `websecure` (Let's Encrypt automático).
-
-### Execução
-1.  Abrir UI do Portainer.
-2.  Carregar `stack-wootech-portainer.yml`.
-3.  Preencher todas as variáveis listadas na Seção 1.
-4.  Assegurar que o volume `wootech_data` está mapeado para persistência (ver Aviso 7).
-5.  Deploy da Stack.
-
-## 7. Validação de Saúde
-
-Acesse os endpoints na porta 4180 (ou via proxy Traefik):
-1.  `GET /api/health` -> Deve retornar 200 OK.
-2.  `GET /api/health/db` -> Deve confirmar conexão com Postgres.
-3.  `GET /api/auth/status` -> Deve retornar estado de auth.
-
-Se falhar, verifique:
-*   `DATABASE_URL` está correta e `PG_SSL=true`.
-*   `ZAPFLOW_MASTER_KEY` é a mesma no App e Worker.
-*   DNS está resolvido corretamente.
-
-## 8. Primeiro Admin
-
-1.  Acesse o `APP_DOMAIN` no navegador.
-2.  A tela inicial permitirá criar a conta.
-3.  Backend dispara `POST /api/auth/setup`.
-4.  **Atenção:** O endpoint trava após a criação do 1º usuário. Não reutilize a tela.
-5.  O tenant padrão `ten_default` é garantido pelo backend.
-
-## 9. Lacunas e Avisos Críticos
-
-*   **Scheduler EXCLUIDO:** O `apps/scheduler` usa SQLite local, incompatível com Postgres compartilhado. **Não subir.** Lacuna conhecida até migração futura.
-*   **Módulos Legados:** Ainda usam SQLite em `/app/data` mesmo em ambiente Postgres.
-    *   **Ação:** O volume `wootech_data` DEVE persistir e ser incluído em backups. Perda desse volume corrompe dados legados.
-
-## 10. Rollback
-
-**Aplicação:**
-1.  Alterar `APP_IMAGE_TAG` no Portainer para o SHA anterior.
-2.  Redeploy da stack.
-
-**Banco de Dados:**
-*   Antes de qualquer schema em banco com dados, criar **Backup** ou garantir **PITR** no Supabase.
-*   Rollback de schema não é automático; requer restauração do snapshot.
-
-## Checklist Rápido
-
-- [ ] DNS apontando para IP do Portainer
-- [ ] Projeto Supabase criado (Pooler URL obtida)
-- [ ] `ZAPFLOW_MASTER_KEY` gerada (64 hex)
-- [ ] SHA da imagem identificado
-- [ ] `npm run db:setup` executado com sucesso
-- [ ] `npm run db:test:live` passando
-- [ ] Stack Portainer com `APP_IMAGE_TAG=<sha>`
-- [ ] Health checks (`/api/health`, `/api/health/db`) OK
-- [ ] Primeiro admin criado
-- [ ] Volume `wootech_data` verificado em backup
+- [ ] Acesso Supabase (projeto criado ou access token via tela segura)
+- [ ] `DATABASE_URL` do pooler obtida (cofre)
+- [ ] `npm run db:setup` + `db:test:live` verdes
+- [ ] `ZAPFLOW_MASTER_KEY` e `WAHA_API_KEY` geradas e no cofre
+- [ ] `APP_IMAGE_TAG` = SHA completo do merge final (CI Docker verde)
+- [ ] RAM livre do nó remedida na hora da subida
+- [ ] Stack `wootechprospect` criada com as 4 envs; 4 serviços healthy
+- [ ] HTTPS + `/api/health` + `/api/health/db` OK de fora
+- [ ] Primeiro admin criado logo em seguida
+- [ ] Aceite: login, isolamento de tenant, WhatsApp QR/envio/ack/restart
+- [ ] Backup cobrindo Supabase + volume `wootech_data`
