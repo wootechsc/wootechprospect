@@ -3,6 +3,8 @@ import { db, uid } from '../db.mjs';
 import { createTenant, logSaasAudit, resolveVerifiedDomainBranding } from './tenancy.mjs';
 import { createSubscriptionForTenant } from './plans-billing.mjs';
 import { requirePlatformRole } from './rbac.mjs';
+import { isPostgresBackend } from '../../packages/database/config.mjs';
+import { query as pgQuery } from '../../packages/database/pg-pool.mjs';
 
 export const DEFAULT_BRANDING = {
   brandName: 'ZapFlow SaaS 360°',
@@ -156,7 +158,22 @@ export function registerResellerAndWhiteLabelRoutes(app) {
   });
 
   // Mega Admin: manage resellers
-  app.get('/api/saas/mega/resellers', requirePlatformRole('mega_admin'), (_req, res) => {
+  app.get('/api/saas/mega/resellers', requirePlatformRole('mega_admin'), async (_req, res, next) => {
+    try {
+      if (isPostgresBackend()) {
+        const rows = await pgQuery('SELECT * FROM resellers ORDER BY created_at DESC');
+        return res.json({
+          ok: true,
+          resellers: rows.map((r) => ({
+            ...r,
+            allowedProviders: r.allowed_providers || [],
+            branding: r.branding_json || {},
+          })),
+        });
+      }
+    } catch (err) {
+      return next(err);
+    }
     const rows = db
       .prepare('SELECT * FROM resellers ORDER BY created_at DESC')
       .all()

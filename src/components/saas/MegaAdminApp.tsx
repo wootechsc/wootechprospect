@@ -22,12 +22,13 @@ type MegaSection = 'overview' | 'tenants' | 'resellers' | 'plans' | 'providers' 
 interface MegaAdminAppProps {
   user: AuthUser;
   onLogout: () => void;
+  onOpenTenant?: () => void;
 }
 
 const fmtBrl = (cents: number) =>
   (Number(cents || 0) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
-export function MegaAdminApp({ user, onLogout }: MegaAdminAppProps) {
+export function MegaAdminApp({ user, onLogout, onOpenTenant }: MegaAdminAppProps) {
   const [section, setSection] = useState<MegaSection>('overview');
   const [dashboard, setDashboard] = useState<any>(null);
   const [tenants, setTenants] = useState<any[]>([]);
@@ -201,6 +202,11 @@ export function MegaAdminApp({ user, onLogout }: MegaAdminAppProps) {
             <div className="portal-user-name">{user.name}</div>
             <div className="portal-user-email">{user.email}</div>
           </div>
+          {onOpenTenant && (
+            <button type="button" className="portal-logout-btn" onClick={onOpenTenant}>
+              <LayoutDashboard size={15} /> Abrir WooTech Prospect
+            </button>
+          )}
           <button type="button" className="portal-logout-btn" onClick={onLogout}>
             <LogOut size={15} /> Sair do Mega Admin
           </button>

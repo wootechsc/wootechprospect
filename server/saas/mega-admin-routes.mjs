@@ -1,4 +1,6 @@
 import { db, uid } from '../db.mjs';
+import { isPostgresBackend } from '../../packages/database/config.mjs';
+import { query as pgQuery } from '../../packages/database/pg-pool.mjs';
 import { createTenant, getTenantById, logSaasAudit } from './tenancy.mjs';
 import { requirePlatformRole } from './rbac.mjs';
 import {
@@ -78,25 +80,102 @@ export function computeMegaAdminDashboard() {
   };
 }
 
+// Leituras do Mega Admin em Postgres (producao): as tabelas de plataforma
+// vivem no PG; o SQLite legado nao as tem nesse modo. Tabelas com FORCE RLS
+// (subscriptions/payments/invoices/messages/whatsapp_instances) retornam 0
+// sem contexto de tenant — limitacao conhecida, sem policy permissiva.
+async function computeMegaAdminDashboardPg() {
+  const one = async (sql) => (await pgQuery(sql))[0] || {};
+  const tenantsByStatus = await pgQuery('SELECT status, COUNT(*)::int AS c FROM tenants GROUP BY status');
+  const statusMap = Object.fromEntries(tenantsByStatus.map((r) => [r.status, Number(r.c)]));
+  const activeSubs = await pgQuery(
+    `SELECT s.billing_cycle, p.monthly_price_cents, p.yearly_price_cents
+     FROM subscriptions s JOIN plans p ON p.id = s.plan_id WHERE s.status = 'active'`
+  );
+  let mrrCents = 0;
+  for (const s of activeSubs) {
+    mrrCents += s.billing_cycle === 'yearly' ? Math.round(Number(s.yearly_price_cents || 0) / 12) : Number(s.monthly_price_cents || 0);
+  }
+  const receivedCents = Number((await one("SELECT COALESCE(SUM(amount_cents),0)::bigint AS s FROM payments WHERE status = 'confirmed'")).s || 0);
+  const openCents = Number((await one("SELECT COALESCE(SUM(amount_cents),0)::bigint AS s FROM invoices WHERE status IN ('open','overdue')")).s || 0);
+  const resellersActive = Number((await one("SELECT COUNT(*)::int AS c FROM resellers WHERE status = 'active'")).c || 0);
+  const usersActive = Number((await one("SELECT COUNT(*)::int AS c FROM users WHERE COALESCE(status,'active') = 'active'")).c || 0);
+  const messagesTotal = Number((await one('SELECT COUNT(*)::int AS c FROM messages')).c || 0);
+  const instRows = await pgQuery('SELECT provider, status, COUNT(*)::int AS c FROM whatsapp_instances GROUP BY provider, status');
+  const instancesByProvider = {};
+  for (const r of instRows) {
+    if (!instancesByProvider[r.provider]) instancesByProvider[r.provider] = { total: 0, connected: 0 };
+    instancesByProvider[r.provider].total += Number(r.c);
+    if (r.status === 'CONNECTED') instancesByProvider[r.provider].connected += Number(r.c);
+  }
+  const totalInstances = Object.values(instancesByProvider).reduce((acc, v) => acc + v.total, 0);
+  return {
+    mrrCents,
+    arrCents: mrrCents * 12,
+    receivedCents,
+    openCents,
+    tenants: {
+      total: Object.values(statusMap).reduce((a, b) => a + b, 0),
+      active: statusMap.active || 0,
+      trial: statusMap.trial || 0,
+      suspended: statusMap.suspended || 0,
+      canceled: statusMap.canceled || 0,
+    },
+    resellersActive,
+    usersActive,
+    messagesTotal,
+    whatsapp: {
+      totalInstances,
+      byProvider: instancesByProvider,
+      baileys: instancesByProvider.baileys?.total || 0,
+      waha: instancesByProvider.waha?.total || 0,
+      meta: instancesByProvider.meta?.total || 0,
+    },
+    providers: getPlatformProviderPolicies(),
+  };
+}
+
 export function registerMegaAdminRoutes(app) {
   const onlyMega = requirePlatformRole('mega_admin');
 
-  app.get('/api/saas/mega/dashboard', onlyMega, (_req, res) => {
-    res.json({ ok: true, dashboard: computeMegaAdminDashboard() });
+  app.get('/api/saas/mega/dashboard', onlyMega, async (_req, res, next) => {
+    try {
+      const dashboard = isPostgresBackend() ? await computeMegaAdminDashboardPg() : computeMegaAdminDashboard();
+      res.json({ ok: true, dashboard });
+    } catch (err) {
+      next(err);
+    }
   });
 
-  app.get('/api/saas/mega/tenants', onlyMega, (_req, res) => {
-    const rows = db
-      .prepare(
-        `SELECT t.*, s.status as subscription_status, p.name as plan_name, p.code as plan_code
-         FROM tenants t
-         LEFT JOIN saas_subscriptions s ON s.tenant_id = t.id
-         LEFT JOIN saas_plans p ON p.id = s.plan_id
-         ORDER BY t.created_at DESC`
-      )
-      .all()
-      .map((t) => ({ ...t, branding: JSON.parse(t.branding_json || '{}') }));
-    res.json({ ok: true, tenants: rows });
+  app.get('/api/saas/mega/tenants', onlyMega, async (_req, res, next) => {
+    try {
+      if (isPostgresBackend()) {
+        const rows = await pgQuery(
+          `SELECT t.*, s.status AS subscription_status, p.name AS plan_name, p.code AS plan_code
+           FROM tenants t
+           LEFT JOIN subscriptions s ON s.tenant_id = t.id
+           LEFT JOIN plans p ON p.id = s.plan_id
+           ORDER BY t.created_at DESC`
+        );
+        return res.json({
+          ok: true,
+          tenants: rows.map((t) => ({ ...t, branding: t.branding_json || {} })),
+        });
+      }
+      const rows = db
+        .prepare(
+          `SELECT t.*, s.status as subscription_status, p.name as plan_name, p.code as plan_code
+           FROM tenants t
+           LEFT JOIN saas_subscriptions s ON s.tenant_id = t.id
+           LEFT JOIN saas_plans p ON p.id = s.plan_id
+           ORDER BY t.created_at DESC`
+        )
+        .all()
+        .map((t) => ({ ...t, branding: JSON.parse(t.branding_json || '{}') }));
+      return res.json({ ok: true, tenants: rows });
+    } catch (err) {
+      return next(err);
+    }
   });
 
   app.post('/api/saas/mega/tenants', onlyMega, async (req, res) => {
@@ -176,7 +255,23 @@ export function registerMegaAdminRoutes(app) {
     res.json({ ok: true });
   });
 
-  app.get('/api/saas/mega/plans', onlyMega, (_req, res) => {
+  app.get('/api/saas/mega/plans', onlyMega, async (_req, res, next) => {
+    try {
+      if (isPostgresBackend()) {
+        const rows = await pgQuery('SELECT * FROM plans ORDER BY monthly_price_cents ASC');
+        return res.json({
+          ok: true,
+          plans: rows.map((p) => ({
+            ...p,
+            features: p.features_json || {},
+            limits: p.limits_json || {},
+            allowedProviders: p.allowed_providers || [],
+          })),
+        });
+      }
+    } catch (err) {
+      return next(err);
+    }
     const plans = db
       .prepare('SELECT * FROM saas_plans ORDER BY monthly_price_cents ASC')
       .all()
@@ -267,8 +362,19 @@ export function registerMegaAdminRoutes(app) {
     res.status(201).json({ ok: true, sessionId: id, targetTenantId: tenant.id, expiresAt });
   });
 
-  app.get('/api/saas/mega/audit', onlyMega, (req, res) => {
+  app.get('/api/saas/mega/audit', onlyMega, async (req, res, next) => {
     const limit = Math.max(1, Math.min(200, Number(req.query?.limit) || 50));
+    try {
+      if (isPostgresBackend()) {
+        const rows = await pgQuery('SELECT * FROM saas_audit_logs ORDER BY created_at DESC LIMIT $1', [limit]);
+        return res.json({
+          ok: true,
+          items: rows.map((r) => ({ ...r, metadata: r.metadata_json || {} })),
+        });
+      }
+    } catch (err) {
+      return next(err);
+    }
     const items = db
       .prepare('SELECT * FROM saas_audit_logs ORDER BY created_at DESC LIMIT ?')
       .all(limit)
