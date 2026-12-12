@@ -126,7 +126,44 @@ export async function buscarNaBase(tenantId, { segmento, cidade, limite = 300, c
   };
 }
 
-export function criarBuscadorEmpresas({ buscadorComplementar, timeoutComplementoMs = 15000, agora = () => Date.now() } = {}) {
+/**
+ * Serviço nacional de busca (base completa na nossa infraestrutura, rede
+ * interna). Retorna null em erro/timeout/sem resultado — o chamador cai
+ * para a base parcial. Nenhuma fonte é nomeada.
+ */
+export async function buscarNoServicoNacional(
+  { segmento, cidade, limite, confiancaMinima },
+  { fetchImpl = globalThis.fetch, url = process.env.PROSPECT_SEARCH_URL, chave = process.env.PROSPECT_SEARCH_KEY, timeoutMs = 8000 } = {}
+) {
+  if (!fetchImpl || !url || !chave) return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const resp = await fetchImpl(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Search-Key': chave },
+      body: JSON.stringify({ segmento, cidade, limite, confiancaMinima }),
+      signal: controller.signal,
+    });
+    if (!resp.ok) return null;
+    const data = await resp.json().catch(() => null);
+    if (!data || data.ok !== true || !Array.isArray(data.negocios) || !data.negocios.length) return null;
+    return {
+      negocios: data.negocios,
+      totalBase: data.totalBase ?? data.negocios.length,
+      filtradosBaixaConfianca: data.filtradosBaixaConfianca || 0,
+      cidadeResolvida: data.cidadeResolvida || { nome: cidade, uf: '' },
+      categoriaReconhecida: Boolean(data.categoriaReconhecida),
+      avisos: Array.isArray(data.avisos) ? data.avisos : [],
+    };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export function criarBuscadorEmpresas({ buscadorComplementar, timeoutComplementoMs = 15000, agora = () => Date.now(), servicoNacional } = {}) {
   const cache = new Map();
   const complementoEmAndamento = new Map(); // chave -> Promise (single-flight)
 
@@ -135,7 +172,10 @@ export function criarBuscadorEmpresas({ buscadorComplementar, timeoutComplemento
     const c = cache.get(chave);
     if (c && agora() < c.expira) return { ...c.valor, doCache: true };
 
-    const base = await buscarNaBase(tenantId, { segmento, cidade, limite, confiancaMinima });
+    // Base nacional primeiro; sem cobertura/erro, base parcial atual.
+    const base =
+      (await buscarNoServicoNacional({ segmento, cidade, limite, confiancaMinima }, servicoNacional)) ||
+      (await buscarNaBase(tenantId, { segmento, cidade, limite, confiancaMinima }));
 
     // Enriquecimento complementar com teto de espera: se demorar, responde
     // com a base e a próxima busca (cache do complementar quente) mescla.
@@ -186,6 +226,9 @@ export function criarBuscadorEmpresas({ buscadorComplementar, timeoutComplemento
       }
       if (complementoLento) avisos.push('Parte dos dados complementares ainda está sendo atualizada; buscar de novo em instantes pode completar horários e redes sociais.');
       if (!base.categoriaReconhecida) avisos.push(`Segmento "${segmento}" ainda não tem categoria mapeada; fizemos busca textual pelo nome da empresa.`);
+      for (const a of base.avisos || []) {
+        if (!avisos.includes(a) && !/openstreetmap|overpass|overture|photon|nominatim/i.test(a)) avisos.push(a);
+      }
     } else {
       // Fora da cobertura da base: só o complementar (cobertura parcial).
       negocios = (complemento.negocios || []).slice(0, limite);
