@@ -13,7 +13,9 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  BarChart3,
   Copy,
+  Crosshair,
   CreditCard,
   Dumbbell,
   FileText,
@@ -25,9 +27,12 @@ import {
   ImagePlus,
   Inbox,
   KeyRound,
+  Filter,
   Layers,
+  List,
   LayoutDashboard,
   LogOut,
+  Megaphone,
   MessageSquare,
   Mic,
   Moon,
@@ -45,6 +50,7 @@ import {
   RefreshCw,
   Scissors,
   Search,
+  Settings,
   Send,
   ShieldAlert,
   ShoppingBag,
@@ -62,6 +68,7 @@ import {
   Wallet,
   Wrench,
   X,
+  Zap,
 } from 'lucide-react';
 import type { AgentAutonomyConfig, AgentItem, AgentSkillItem, BootstrapData, ChatMessage, Contact, OrderItem } from './types';
 import {
@@ -122,6 +129,13 @@ const ConnectionsHub = lazyNamed(() => import('./components/ConnectionsHub'), 'C
 const MegaAdminApp = lazyNamed(() => import('./components/saas/MegaAdminApp'), 'MegaAdminApp');
 const ResellerApp = lazyNamed(() => import('./components/saas/ResellerApp'), 'ResellerApp');
 const WhatsAppInstancesHub = lazyNamed(() => import('./components/saas/WhatsAppInstancesHub'), 'WhatsAppInstancesHub');
+const ProspectDashboard = lazyNamed(() => import('./components/prospect/ProspectDashboard'), 'ProspectDashboard');
+const ProspeccaoScreen = lazyNamed(() => import('./components/prospect/ProspeccaoScreen'), 'ProspeccaoScreen');
+const LeadsScreen = lazyNamed(() => import('./components/prospect/LeadsListasScreens'), 'LeadsScreen');
+const ListasScreen = lazyNamed(() => import('./components/prospect/LeadsListasScreens'), 'ListasScreen');
+const CampanhasScreen = lazyNamed(() => import('./components/prospect/CampanhasFunilScreens'), 'CampanhasScreen');
+const FunilScreen = lazyNamed(() => import('./components/prospect/CampanhasFunilScreens'), 'FunilScreen');
+const RelatoriosScreen = lazyNamed(() => import('./components/prospect/RelatoriosScreen'), 'RelatoriosScreen');
 import {
   AudioWave,
   EnergyBar,
@@ -132,13 +146,20 @@ import {
   WeekPillBars,
 } from './components/BentoWidgets';
 
-type NavTab = 'dashboard' | 'inbox' | 'kanban' | 'proposals' | 'customers' | 'tracking' | 'cash' | 'workflow' | 'agents' | 'operations' | 'catalog' | 'meetings' | 'connections' | 'saas';
+type NavTab = 'dashboard' | 'prospeccao' | 'leads' | 'campanhas' | 'funil' | 'listas' | 'sequencias' | 'relatorios' | 'inbox' | 'kanban' | 'proposals' | 'customers' | 'tracking' | 'cash' | 'workflow' | 'agents' | 'operations' | 'catalog' | 'meetings' | 'connections' | 'saas';
 type AgentsSubTab = 'consulta' | 'mapa' | 'biblioteca' | 'conectadas' | 'agentes' | 'modelos' | 'skills';
 type ConnSubTab = 'wa' | 'voice' | 'ai' | 'mcp';
 type CashSubTab = 'visao' | 'pix' | 'custos' | 'estoque' | 'previa';
 
 const NAV_TABS: NavTab[] = [
   'dashboard',
+  'prospeccao',
+  'leads',
+  'campanhas',
+  'funil',
+  'listas',
+  'sequencias',
+  'relatorios',
   'inbox',
   'kanban',
   'proposals',
@@ -199,11 +220,18 @@ const STAGES: { id: Contact['stage']; label: string }[] = [
 ];
 
 const SCREEN_META: Record<NavTab, { overline: string; title: string; subtitle: string }> = {
-  dashboard: { overline: 'Visão Geral', title: 'Dashboard', subtitle: '' },
+  dashboard: { overline: 'Prospecção', title: 'Dashboard', subtitle: '' },
+  prospeccao: { overline: 'Prospecção', title: 'Prospecção', subtitle: '' },
+  leads: { overline: 'Prospecção', title: 'Leads', subtitle: '' },
+  campanhas: { overline: 'Prospecção', title: 'Campanhas', subtitle: '' },
+  funil: { overline: 'Prospecção', title: 'Funil de Vendas', subtitle: '' },
+  listas: { overline: 'Prospecção', title: 'Listas', subtitle: '' },
+  sequencias: { overline: 'Automação', title: 'Sequências', subtitle: '' },
+  relatorios: { overline: 'Gestão', title: 'Relatórios', subtitle: '' },
   inbox: { overline: 'Comercial', title: 'Conversas', subtitle: '' },
   kanban: { overline: 'Comercial', title: 'Funil e Pedidos', subtitle: '' },
   proposals: { overline: 'Comercial', title: 'Propostas', subtitle: '' },
-  customers: { overline: 'Comercial', title: 'Clientes', subtitle: '' },
+  customers: { overline: 'Prospecção', title: 'Contatos', subtitle: '' },
   tracking: { overline: 'Comercial', title: 'Rastreamento', subtitle: '' },
   cash: { overline: 'Gestão', title: 'Financeiro', subtitle: '' },
   workflow: { overline: 'Automação', title: 'Fluxograma', subtitle: '' },
@@ -218,6 +246,7 @@ const SCREEN_META: Record<NavTab, { overline: string; title: string; subtitle: s
 export default function App() {
   const initialNav = useMemo(() => loadNavState(), []);
   const [openNewInstanceSignal, setOpenNewInstanceSignal] = useState(0);
+  const [prospectListaId, setProspectListaId] = useState('');
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     const saved = localStorage.getItem('zapflow-theme');
     return saved === 'dark' ? 'dark' : 'light';
@@ -1230,226 +1259,53 @@ export default function App() {
           </div>
 
           <nav className="nav-list" aria-label="Menu principal">
-            <div className="sb-group-label">Visão Geral</div>
-            <button
-              className={`nav-item ${tab === 'dashboard' ? 'active' : ''}`}
-              type="button"
-              title="Dashboard"
-              onClick={() => setTab('dashboard')}
-            >
-              <span className="nav-item-left">
-                <LayoutDashboard size={16} />
-                {!sidebarMini && 'Dashboard'}
-              </span>
+            <button className={`nav-item ${tab === 'dashboard' ? 'active' : ''}`} type="button" title="Dashboard" onClick={() => setTab('dashboard')}>
+              <span className="nav-item-left"><LayoutDashboard size={16} />{!sidebarMini && 'Dashboard'}</span>
             </button>
-
-            <div className="sb-group-label">Comercial</div>
-            <button
-              className={`nav-item ${tab === 'inbox' ? 'active' : ''}`}
-              type="button"
-              title="Conversas"
-              onClick={() => setTab('inbox')}
-            >
-              <span className="nav-item-left">
-                <MessageSquare size={16} />
-                {!sidebarMini && 'Conversas'}
-              </span>
-              {!sidebarMini &&
-                ((data.unifiedMetrics?.sidebar.inboxAwaiting ?? 0) > 0 ? (
-                  <span className="nav-badge-red" title="Conversas aguardando resposta">
-                    {data.unifiedMetrics?.sidebar.inboxAwaiting}
-                  </span>
-                ) : (
-                  <span className="nav-count" title="Total de conversas">
-                    {data.unifiedMetrics?.sidebar.inboxTotal ?? data.contacts.length}
-                  </span>
-                ))}
+            <button className={`nav-item ${tab === 'prospeccao' ? 'active' : ''}`} type="button" title="Prospecção" onClick={() => setTab('prospeccao')}>
+              <span className="nav-item-left"><Crosshair size={16} />{!sidebarMini && 'Prospecção'}</span>
+            </button>
+            <button className={`nav-item ${tab === 'leads' ? 'active' : ''}`} type="button" title="Leads" onClick={() => setTab('leads')}>
+              <span className="nav-item-left"><UserPlus size={16} />{!sidebarMini && 'Leads'}</span>
+            </button>
+            <button className={`nav-item ${tab === 'campanhas' ? 'active' : ''}`} type="button" title="Campanhas" onClick={() => setTab('campanhas')}>
+              <span className="nav-item-left"><Megaphone size={16} />{!sidebarMini && 'Campanhas'}</span>
+            </button>
+            <button className={`nav-item ${tab === 'funil' ? 'active' : ''}`} type="button" title="Funil de Vendas" onClick={() => setTab('funil')}>
+              <span className="nav-item-left"><Filter size={16} />{!sidebarMini && 'Funil de Vendas'}</span>
+            </button>
+            <button className={`nav-item ${tab === 'customers' ? 'active' : ''}`} type="button" title="Contatos" onClick={() => setTab('customers')}>
+              <span className="nav-item-left"><UsersRound size={16} />{!sidebarMini && 'Contatos'}</span>
+            </button>
+            <button className={`nav-item ${tab === 'listas' ? 'active' : ''}`} type="button" title="Listas" onClick={() => setTab('listas')}>
+              <span className="nav-item-left"><List size={16} />{!sidebarMini && 'Listas'}</span>
+            </button>
+            <button className={`nav-item ${tab === 'inbox' ? 'active' : ''}`} type="button" title="Conversas" onClick={() => setTab('inbox')}>
+              <span className="nav-item-left"><MessageSquare size={16} />{!sidebarMini && 'Conversas'}</span>{!sidebarMini && ((data.unifiedMetrics?.sidebar.inboxAwaiting ?? 0) > 0 ? (
+                <span className="nav-badge-red" title="Conversas aguardando resposta">{data.unifiedMetrics?.sidebar.inboxAwaiting}</span>
+              ) : (
+                <span className="nav-count" title="Total de conversas">{data.unifiedMetrics?.sidebar.inboxTotal ?? data.contacts.length}</span>
+              ))}
               {sidebarMini && (data.unifiedMetrics?.sidebar.inboxAwaiting ?? 0) > 0 && (
                 <span className="nav-badge-dot">{data.unifiedMetrics?.sidebar.inboxAwaiting}</span>
               )}
             </button>
-
-            <button
-              className={`nav-item ${tab === 'kanban' ? 'active' : ''}`}
-              type="button"
-              title="Funil e Pedidos"
-              onClick={() => setTab('kanban')}
-            >
-              <span className="nav-item-left">
-                <Layers size={16} />
-                {!sidebarMini && 'Funil e Pedidos'}
-              </span>
-              {!sidebarMini && (
-                <span className="nav-count" title="Negociações e pedidos ativos">
-                  {data.unifiedMetrics?.sidebar.kanbanActive ?? (data.contacts.length + data.orders.length)}
-                </span>
-              )}
+            <div className="sb-group-label">Automação</div>
+            <button className={`nav-item ${tab === 'sequencias' ? 'active' : ''}`} type="button" title="Sequências" onClick={() => setTab('sequencias')}>
+              <span className="nav-item-left"><Zap size={16} />{!sidebarMini && 'Sequências'}</span>
             </button>
-
-            <button
-              className={`nav-item ${tab === 'proposals' ? 'active' : ''}`}
-              type="button"
-              title="Propostas"
-              onClick={() => setTab('proposals')}
-            >
-              <span className="nav-item-left">
-                <FileText size={16} />
-                {!sidebarMini && 'Propostas'}
-              </span>
-              {!sidebarMini && <span className="nav-count">{data.unifiedMetrics?.sidebar.proposals ?? data.proposals.length}</span>}
+            <button className={`nav-item ${tab === 'agents' ? 'active' : ''}`} type="button" title="Agentes" onClick={() => { setTab('agents'); setAgentsSubTab('agentes'); }}>
+              <span className="nav-item-left"><Bot size={16} />{!sidebarMini && 'Agentes'}</span>
             </button>
-
-            <button
-              className={`nav-item ${tab === 'customers' ? 'active' : ''}`}
-              type="button"
-              title="Clientes"
-              onClick={() => setTab('customers')}
-            >
-              <span className="nav-item-left">
-                <UsersRound size={16} />
-                {!sidebarMini && 'Clientes'}
-              </span>
-              {!sidebarMini && <span className="nav-count">{data.unifiedMetrics?.sidebar.customers ?? data.contacts.length}</span>}
-            </button>
-
-            <button
-              className={`nav-item ${tab === 'tracking' ? 'active' : ''}`}
-              type="button"
-              title="Rastreamento"
-              onClick={() => setTab('tracking')}
-            >
-              <span className="nav-item-left">
-                <Radar size={16} />
-                {!sidebarMini && 'Rastreamento'}
-              </span>
-            </button>
-
-            <button
-              className={`nav-item ${tab === 'meetings' ? 'active' : ''}`}
-              type="button"
-              title="Agenda"
-              onClick={() => setTab('meetings')}
-            >
-              <span className="nav-item-left">
-                <Calendar size={16} />
-                {!sidebarMini && 'Agenda'}
-              </span>
-              {!sidebarMini && (
-                <span
-                  className="nav-count"
-                  title="Reuniões agendadas (clique para nova)"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setTab('meetings');
-                    setShowNewMeetForm(true);
-                  }}
-                >
-                  {data.unifiedMetrics?.sidebar.meetingsUpcoming ?? data.meetings.filter((m) => m.status === 'scheduled').length}
-                </span>
-              )}
-            </button>
-
             <div className="sb-group-label">Gestão</div>
-            <button
-              className={`nav-item ${tab === 'cash' ? 'active' : ''}`}
-              type="button"
-              title="Financeiro"
-              onClick={() => setTab('cash')}
-            >
-              <span className="nav-item-left">
-                <Wallet size={16} />
-                {!sidebarMini && 'Financeiro'}
-              </span>
-              {!sidebarMini && (data.unifiedMetrics?.sidebar.financeAlerts ?? data.dailyClose.lowStock.length) > 0 && (
-                <span className="nav-badge-red" title="Títulos vencidos e alertas de estoque">
-                  {data.unifiedMetrics?.sidebar.financeAlerts ?? data.dailyClose.lowStock.length}
-                </span>
-              )}
-              {sidebarMini && (data.unifiedMetrics?.sidebar.financeAlerts ?? data.dailyClose.lowStock.length) > 0 && (
-                <span className="nav-badge-dot">{data.unifiedMetrics?.sidebar.financeAlerts ?? data.dailyClose.lowStock.length}</span>
-              )}
+            <button className={`nav-item ${tab === 'relatorios' ? 'active' : ''}`} type="button" title="Relatórios" onClick={() => setTab('relatorios')}>
+              <span className="nav-item-left"><BarChart3 size={16} />{!sidebarMini && 'Relatórios'}</span>
             </button>
-
-            <button
-              className={`nav-item ${tab === 'catalog' ? 'active' : ''}`}
-              type="button"
-              title="Catálogo"
-              onClick={() => setTab('catalog')}
-            >
-              <span className="nav-item-left">
-                <Package size={16} />
-                {!sidebarMini && 'Catálogo'}
-              </span>
-              {!sidebarMini && <span className="nav-count">{data.unifiedMetrics?.sidebar.catalog ?? data.products.length}</span>}
+            <button className={`nav-item ${tab === 'saas' ? 'active' : ''}`} type="button" title="Instâncias WhatsApp" onClick={() => setTab('saas')}>
+              <span className="nav-item-left"><MessageSquare size={16} />{!sidebarMini && 'Instâncias WhatsApp'}</span>
             </button>
-
-            <div className="sb-group-label">Inteligência Artificial</div>
-            <button
-              className={`nav-item ${tab === 'agents' && agentsSubTab === 'consulta' ? 'active' : ''}`}
-              type="button"
-              title="Consulta"
-              onClick={() => {
-                setTab('agents');
-                setAgentsSubTab('consulta');
-                setShowNewToolForm(false);
-              }}
-            >
-              <span className="nav-item-left">
-                <Sparkles size={16} />
-                {!sidebarMini && 'Consulta'}
-              </span>
-            </button>
-
-            <button
-              className={`nav-item ${tab === 'agents' && (agentsSubTab === 'agentes' || agentsSubTab === 'modelos' || agentsSubTab === 'skills') ? 'active' : ''}`}
-              type="button"
-              title="Agentes"
-              onClick={() => {
-                setTab('agents');
-                setAgentsSubTab('agentes');
-              }}
-            >
-              <span className="nav-item-left">
-                <Bot size={16} />
-                {!sidebarMini && 'Agentes'}
-              </span>
-            </button>
-
-            <div className="sb-group-label">Administração</div>
-            <button
-              className={`nav-item ${tab === 'operations' ? 'active' : ''}`}
-              type="button"
-              title="Sua Operação"
-              onClick={() => setTab('operations')}
-            >
-              <span className="nav-item-left">
-                <Briefcase size={16} />
-                {!sidebarMini && 'Sua Operação'}
-              </span>
-            </button>
-
-            <button
-              className={`nav-item ${tab === 'saas' ? 'active' : ''}`}
-              type="button"
-              title="Instâncias WhatsApp"
-              onClick={() => setTab('saas')}
-            >
-              <span className="nav-item-left">
-                <MessageSquare size={16} />
-                {!sidebarMini && 'Instâncias WhatsApp'}
-              </span>
-            </button>
-
-            <button
-              className={`nav-item ${tab === 'connections' ? 'active' : ''}`}
-              type="button"
-              title="Configurações"
-              onClick={() => setTab('connections')}
-            >
-              <span className="nav-item-left">
-                <Wrench size={16} />
-                {!sidebarMini && 'Configurações'}
-              </span>
+            <button className={`nav-item ${tab === 'connections' ? 'active' : ''}`} type="button" title="Configurações" onClick={() => setTab('connections')}>
+              <span className="nav-item-left"><Settings size={16} />{!sidebarMini && 'Configurações'}</span>
             </button>
           </nav>
 
@@ -1632,7 +1488,16 @@ export default function App() {
               >
                 <Plus size={15} /> Novo agendamento
               </button>
-            ) : tab === 'dashboard' || tab === 'kanban' || tab === 'cash' ? (
+            ) : tab === 'dashboard' || tab === 'prospeccao' ? (
+              <button
+                className="btn btn-acao"
+                type="button"
+                style={{ minHeight: 38, padding: '6px 15px', fontSize: 13 }}
+                onClick={() => setTab('prospeccao')}
+              >
+                <Plus size={15} /> Nova Prospecção
+              </button>
+            ) : tab === 'kanban' || tab === 'cash' ? (
               <button
                 className="btn btn-acao"
                 type="button"
@@ -1650,266 +1515,29 @@ export default function App() {
 
         <React.Suspense fallback={<div className="tela-carregando" role="status">Carregando…</div>}>
         {/* TELA 0: DASHBOARD — Fonte única unificada com o Financeiro 3.0 */}
-        {tab === 'dashboard' && (() => {
-          const um = data.unifiedMetrics;
-          const fin = um?.finance;
-          const comm = um?.commercial;
-          const sys = um?.system;
-          const fmtBrl = (v: number) =>
-            Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: 2 });
-          const balanceBrl = fin?.accountsBalanceBrl ?? 0;
-          const receivedBrl = fin?.receivedBrl ?? 0;
-          const billedBrl = fin?.billedBrl ?? 0;
-          const arOpenBrl = fin?.arOpenBrl ?? 0;
-          const operatingResultBrl = fin?.operatingResultBrl ?? 0;
-          const marginPct = fin?.operatingMarginPct ?? null;
-          const negotiationValueBrl = comm?.negotiationValueBrl ?? 0;
-          const negotiationCount = comm?.negotiationCount ?? 0;
-          const series7d = fin?.activitySeries7d || [];
-          const maxSeries = Math.max(1, ...series7d.map((d) => Math.max(d.receivedBrl, d.billedBrl, d.expensesBrl)));
-          const barValues7d = series7d.length === 7
-            ? series7d.map((d) => {
-                const v = Math.max(d.receivedBrl, d.billedBrl);
-                return v > 0 ? Math.max(12, Math.round((v / maxSeries) * 100)) : 0;
-              })
-            : [0, 0, 0, 0, 0, 0, 0];
-          const peakIdx7d = barValues7d.reduce((best, val, idx, arr) => (val > arr[best] ? idx : best), 6);
-          const barLabels7d = series7d.length === 7 ? series7d.map((d) => d.label.slice(0, 2)) : ['D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7'];
-          const totalApis = (sys?.publicApisCount ?? data.apiCatalog.length) + (sys?.customToolsCount ?? data.customTools.length);
-          const populatedStages = commercialStages.filter((s) => data.contacts.some((c) => c.stage === s.id)).length;
-
-          return (
-            <div className="miolo" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-              <div>
-                <h2 style={{ fontSize: 28, fontWeight: 800, letterSpacing: '-0.025em', lineHeight: 1.15, color: 'var(--tinta-1)' }}>
-                  {(() => {
-                    const h = new Date().getHours();
-                    const saudacao = h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite';
-                    const nome = (data.systemConfig?.operatorName || authUser.name || '').trim().split(/\s+/)[0];
-                    return nome ? `${saudacao}, ${nome}!` : `${saudacao}!`;
-                  })()}
-                </h2>
-                <p style={{ fontSize: 13.5, color: 'var(--tinta-2)', marginTop: 3 }}>
-                  Aqui está o desempenho da sua operação.
-                </p>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-                <span style={{ fontSize: 12.5, color: 'var(--tinta-3)' }}>
-                  Indicadores consolidados com o Financeiro · janela de {dashDays} dias
-                </span>
-                <div className="trk-period" role="group" aria-label="Período do Dashboard">
-                  {[7, 30, 90].map((d) => (
-                    <button key={d} type="button" className={dashDays === d ? 'on' : ''} onClick={() => setDashDays(d)}>
-                      {d}d
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="bento-grid-4">
-                <article className="bento-card bento-dark-accent">
-                  <div className="bento-head">
-                    <div>
-                      <div className="bento-title">Saldo disponível</div>
-                      <div className="bento-sub">
-                        Resultado ({dashDays}d): {fmtBrl(operatingResultBrl)} · {marginPct !== null ? `Margem ${String(marginPct).replace('.', ',')}%` : 'Sem base de margem'}
-                      </div>
-                    </div>
-                    <button className="bento-arrow" type="button" onClick={() => setTab('cash')} aria-label="Abrir Financeiro">
-                      <ArrowUpRight size={15} />
-                    </button>
-                  </div>
-                  <div className="bento-big mono">{fmtBrl(balanceBrl)}</div>
-                  <EnergyBar percent={marginPct !== null ? Math.max(0, Math.min(100, Math.round(marginPct))) : 0} color="var(--lima)" />
-                </article>
-
-                <article className="bento-card">
-                  <div className="bento-head">
-                    <div>
-                      <div className="bento-title">Receita recebida ({dashDays}d)</div>
-                      <div className="bento-sub">
-                        Faturado: {fmtBrl(billedBrl)} · A receber: {fmtBrl(arOpenBrl)}
-                      </div>
-                    </div>
-                    <button className="bento-arrow" type="button" onClick={() => setTab('cash')} aria-label="Abrir Financeiro">
-                      <ArrowUpRight size={15} />
-                    </button>
-                  </div>
-                  <div className="bento-big mono">{fmtBrl(receivedBrl)}</div>
-                  <WeekPillBars values={barValues7d} labels={barLabels7d} activeIndex={peakIdx7d} color="var(--lima)" />
-                </article>
-
-                <article className="bento-card">
-                  <div className="bento-head">
-                    <div>
-                      <div className="bento-title">Pipeline em negociação</div>
-                      <div className="bento-sub">
-                        {negotiationCount} aberto(s) · {comm?.closedDealsCount ?? 0} fechado(s)
-                      </div>
-                    </div>
-                    <button className="bento-arrow" type="button" onClick={() => setTab('kanban')} aria-label="Ver pipeline">
-                      <ArrowUpRight size={15} />
-                    </button>
-                  </div>
-                  <div className="bento-big mono">{fmtBrl(negotiationValueBrl)}</div>
-                  <SegmentBlocks filled={Math.min(5, populatedStages)} total={5} color="var(--azul-eletrico)" />
-                </article>
-
-                <article className="bento-card bento-dark-accent">
-                  <div className="bento-head">
-                    <div>
-                      <div className="bento-title">Atendimento & IA</div>
-                      <div className="bento-sub">
-                        {sys?.activeAgentsCount ?? data.agents.length} agentes · {totalApis} APIs
-                      </div>
-                    </div>
-                    <button className="bento-arrow" type="button" onClick={() => setTab('agents')} aria-label="Abrir Agentes">
-                      <ArrowUpRight size={15} />
-                    </button>
-                  </div>
-                  <div className="bento-big">
-                    {um?.conversations.awaitingReplyCount ?? 0}{' '}
-                    <span style={{ fontSize: 15, fontWeight: 600, opacity: 0.7 }}>aguardando</span>
-                  </div>
-                  <div className="bento-meta-row">
-                    <div>
-                      <span className="bento-meta-k">Conversão</span>
-                      <span className="bento-meta-v mono">{comm?.conversionRatePct !== null && comm?.conversionRatePct !== undefined ? `${String(comm.conversionRatePct).replace('.', ',')}%` : '—'}</span>
-                    </div>
-                    <div>
-                      <span className="bento-meta-k">Pedidos ativos</span>
-                      <span className="bento-meta-v mono">{um?.orders.activeCount ?? 0}</span>
-                    </div>
-                  </div>
-                </article>
-              </div>
-
-              <div className="dash-grid">
-                {/* Esquerda: Fila prioritária de Leads + Barra Resumo IA */}
-                <section className="dash-queue">
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-                    <strong style={{ fontSize: 16, letterSpacing: '-0.02em' }}>Fila prioritária de atendimento</strong>
-                    <button className="btn btn-quieto" type="button" style={{ minHeight: 32, fontSize: 12.5 }} onClick={() => setTab('inbox')}>
-                      Ver todos ›
-                    </button>
-                  </div>
-
-                  {data.contacts.length === 0 && (
-                    <div style={{ padding: '22px 16px', textAlign: 'center', color: 'var(--tinta-2)', fontSize: 13.5, border: '1px dashed var(--linha-forte)', borderRadius: 16 }}>
-                      Nenhum contato ainda. Cadastre o primeiro contato em Conversas para acompanhar o atendimento por aqui.
-                    </div>
-                  )}
-                  {data.contacts.slice(0, 8).map((c, idx) => (
-                    <button
-                      key={c.id}
-                      type="button"
-                      className="dash-queue-row"
-                      onClick={() => {
-                        setSelectedContactId(c.id);
-                        setTab('inbox');
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 11, minWidth: 0 }}>
-                        {renderAgentAvatar(c.name, idx)}
-                        <div style={{ minWidth: 0 }}>
-                          <strong style={{ fontSize: 13.5, display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                            {c.name}
-                          </strong>
-                          <span style={{ fontSize: 12, color: 'var(--tinta-3)', display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                            {c.dossier?.pain || c.phone}
-                          </span>
-                        </div>
-                      </div>
-                      <span className="selo selo-lilas" style={{ justifySelf: 'start' }}>
-                        {commercialStages.find((s) => s.id === c.stage)?.label || c.stage}
-                      </span>
-                      <span className="mono" style={{ fontSize: 13, fontWeight: 700, textAlign: 'right' }}>
-                        {fmtBrl(c.deal_value || 0)}
-                      </span>
-                      <span style={{ color: 'var(--tinta-3)', display: 'grid', placeItems: 'center' }}>
-                        <ChevronRight size={16} />
-                      </span>
-                    </button>
-                  ))}
-
-                  <div className="dash-ai-strip">
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                      <Sparkles size={18} />
-                      <div style={{ fontSize: 13 }}>
-                        <strong>Resumo operacional:</strong> {um?.conversations.awaitingReplyCount ?? 0} conversa(s) aguardando resposta, {fin?.arOverdueCount ?? 0} título(s) vencido(s), {um?.catalog.lowStockCount ?? 0} alerta(s) de estoque.
-                      </div>
-                    </div>
-                    <button className="dash-ai-strip-btn" type="button" onClick={() => setTab('inbox')}>
-                      Abrir Conversas <ArrowUpRight size={14} />
-                    </button>
-                  </div>
-                </section>
-
-                {/* Direita: Ações Rápidas + Saúde do Sistema REAL */}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                  <button className="dash-quick-card" type="button" onClick={() => setTab('inbox')}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 11 }}>
-                      <span className="gaveta-icone"><MessageSquare size={16} /></span>
-                      <div>
-                        <strong style={{ fontSize: 13.5, display: 'block' }}>Conversas ativas</strong>
-                        <span style={{ fontSize: 12, color: 'var(--tinta-3)' }}>
-                          {um?.conversations.awaitingReplyCount ?? 0} aguardando · {data.contacts.length} contatos
-                        </span>
-                      </div>
-                    </div>
-                    <ChevronRight size={16} style={{ color: 'var(--tinta-3)' }} />
-                  </button>
-
-                  <button className="dash-quick-card" type="button" onClick={() => { setTab('cash'); setCashSubTab('estoque'); }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 11 }}>
-                      <span className="gaveta-icone"><AlertTriangle size={16} /></span>
-                      <div>
-                        <strong style={{ fontSize: 13.5, display: 'block' }}>Pendências financeiras & estoque</strong>
-                        <span style={{ fontSize: 12, color: 'var(--tinta-3)' }}>
-                          {fin?.arOverdueCount ?? 0} vencido(s) · {um?.catalog.lowStockCount ?? 0} estoque baixo
-                        </span>
-                      </div>
-                    </div>
-                    <ChevronRight size={16} style={{ color: 'var(--tinta-3)' }} />
-                  </button>
-
-                  <button className="dash-quick-card" type="button" onClick={() => setTab('meetings')}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 11 }}>
-                      <span className="gaveta-icone"><Calendar size={16} /></span>
-                      <div>
-                        <strong style={{ fontSize: 13.5, display: 'block' }}>Agenda & Meet</strong>
-                        <span style={{ fontSize: 12, color: 'var(--tinta-3)' }}>
-                          {um?.agenda.upcomingCount ?? 0} próxima(s) · {um?.agenda.googleConnected ? 'Google conectado' : 'Modo local'}
-                        </span>
-                      </div>
-                    </div>
-                    <ChevronRight size={16} style={{ color: 'var(--tinta-3)' }} />
-                  </button>
-
-                  <article className="bento-card" style={{ minHeight: 140 }}>
-                    <div className="bento-head">
-                      <div>
-                        <div className="bento-title">Saúde do sistema</div>
-                        <div className="bento-sub">WhatsApp · IA · Voz · Calendar</div>
-                      </div>
-                      <RingGauge
-                        percent={sys?.systemHealthPct ?? 0}
-                        label={`${sys?.systemHealthPct ?? 0}%`}
-                        color="var(--ok)"
-                      />
-                    </div>
-                    <div className="bento-meta-row">
-                      <div><span className="bento-meta-k">WhatsApp</span><span className="bento-meta-v">{sys?.whatsappConnected ? 'Conectado' : 'Desconectado'}</span></div>
-                      <div><span className="bento-meta-k">IA</span><span className="bento-meta-v">{sys?.aiConfigured ? 'Ativa' : 'Sem chave'}</span></div>
-                      <div><span className="bento-meta-k">Voz</span><span className="bento-meta-v">{sys?.voiceReady ? 'Pronta' : 'Indisponível'}</span></div>
-                      <div><span className="bento-meta-k">Calendar</span><span className="bento-meta-v">{sys?.googleCalendarConnected ? 'Google' : 'Local'}</span></div>
-                    </div>
-                  </article>
-                </div>
-              </div>
-            </div>
-          );
-        })()}
+        {tab === 'dashboard' && (
+          <ProspectDashboard
+            nomeUsuario={data.systemConfig?.operatorName || authUser.name || ''}
+            onNovaProspeccao={() => setTab('prospeccao')}
+            onVerCampanhas={() => setTab('campanhas')}
+            onVerLeads={() => setTab('leads')}
+          />
+        )}
+        {tab === 'prospeccao' && <ProspeccaoScreen toast={showToast} />}
+        {tab === 'leads' && <LeadsScreen key={prospectListaId || 'todas'} toast={showToast} listaInicial={prospectListaId || undefined} />}
+        {tab === 'campanhas' && <CampanhasScreen toast={showToast} />}
+        {tab === 'sequencias' && <CampanhasScreen toast={showToast} focoSequencias />}
+        {tab === 'funil' && <FunilScreen toast={showToast} />}
+        {tab === 'listas' && (
+          <ListasScreen
+            toast={showToast}
+            onVerLeadsDaLista={(listaId) => {
+              setProspectListaId(listaId);
+              setTab('leads');
+            }}
+          />
+        )}
+        {tab === 'relatorios' && <RelatoriosScreen toast={showToast} />}
 
         {/* TELA 1: CONVERSAS — Inbox Pro em 3 colunas (com painel direito recolhível + foto + gravar voz) */}
         {tab === 'inbox' && (
