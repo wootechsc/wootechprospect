@@ -331,7 +331,7 @@ export function registerProspectRoutes(app, deps = {}) {
     const instancia = await instanciaConectada(tenantId, campanha.instance_id);
     const avaliacao = avaliarInicioCampanha({
       campanha,
-      leads: vencidos.map((cl) => ({ ...cl, status: cl.lead_status })),
+      leads: vencidos.map((cl) => ({ ...cl, id: cl.lead_id, inscricaoId: cl.id, status: cl.lead_status })),
       enviadosHoje: await enviadosHoje(tenantId, campaignId),
       instanciaConectada: Boolean(instancia),
     });
@@ -616,10 +616,15 @@ export function registerProspectRoutes(app, deps = {}) {
       }
       if (req.query.busca) {
         const termo = `%${String(req.query.busca).toLowerCase()}%`;
-        condicoes.push(
-          '(LOWER(nome) LIKE ? OR LOWER(empresa) LIKE ? OR telefone LIKE ? OR LOWER(email) LIKE ? OR LOWER(cidade) LIKE ?)'
-        );
-        params.push(termo, termo, `%${somenteDigitos(req.query.busca)}%`, termo, termo);
+        const digitos = somenteDigitos(req.query.busca);
+        // Sem dígitos na busca, telefone não entra no OR (LIKE '%%' casaria tudo).
+        const campos = ['LOWER(nome) LIKE ?', 'LOWER(empresa) LIKE ?', 'LOWER(email) LIKE ?', 'LOWER(cidade) LIKE ?'];
+        params.push(termo, termo, termo, termo);
+        if (digitos.length >= 3) {
+          campos.push('telefone LIKE ?');
+          params.push(`%${digitos}%`);
+        }
+        condicoes.push(`(${campos.join(' OR ')})`);
       }
       const limite = inteiro(req.query.limite || req.query.limit, 200, 1, 1000);
       const rows = await prospectQuery(
