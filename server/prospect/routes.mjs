@@ -23,6 +23,7 @@ import {
   somenteDigitos,
 } from './helpers.mjs';
 import { prospectQuery, prospectOne, prospectUid, agoraIso, registrarAtividade, instanciaConectada } from './store.mjs';
+import { criarBuscadorOsm, resolverSegmentoOsm, enriquecerMinhaReceita, normalizarTexto } from './busca-osm.mjs';
 
 const texto = (v, max = 300) => String(v ?? '').trim().slice(0, max);
 const inteiro = (v, padrao, min, max) => {
@@ -264,6 +265,7 @@ export function registerProspectRoutes(app, deps = {}) {
       return dispatcher.sendWhatsAppTextUnified(phone, text, opts);
     });
   const fetchImpl = deps.fetchImpl || globalThis.fetch;
+  const buscadorOsm = deps.buscadorOsm || criarBuscadorOsm({ fetchImpl, dormir: deps.dormir });
 
   const attachTenant = async (req, res, next) => {
     try {
@@ -292,6 +294,8 @@ export function registerProspectRoutes(app, deps = {}) {
         res.status(err.status || 500).json({
           ok: false,
           error: err.status ? err.message : 'Erro interno no módulo de prospecção. Consulte o terminal do servidor.',
+          ...(err.code ? { code: err.code } : {}),
+          ...(err.sugestoes ? { sugestoes: err.sugestoes } : {}),
         });
       }
     });
@@ -481,7 +485,7 @@ export function registerProspectRoutes(app, deps = {}) {
       const tenantId = req.prospectTenantId;
       const [porStatus, negocios, campanhasAtivas, criados, campanhas, leadsRecentes, atividades] = await Promise.all([
         prospectQuery(tenantId, 'SELECT status, COUNT(*) AS c FROM prospect_leads WHERE tenant_id = ? GROUP BY status', [tenantId]),
-        prospectOne(tenantId, `SELECT COUNT(*) AS c FROM prospect_leads WHERE tenant_id = ? AND origem = 'google_places'`, [tenantId]),
+        prospectOne(tenantId, `SELECT COUNT(*) AS c FROM prospect_leads WHERE tenant_id = ? AND origem IN ('google_places', 'openstreetmap')`, [tenantId]),
         prospectOne(tenantId, `SELECT COUNT(*) AS c FROM prospect_campaigns WHERE tenant_id = ? AND status = 'ativa'`, [tenantId]),
         prospectQuery(tenantId, 'SELECT created_at FROM prospect_leads WHERE tenant_id = ?', [tenantId]),
         prospectQuery(tenantId, 'SELECT * FROM prospect_campaigns WHERE tenant_id = ? ORDER BY created_at DESC LIMIT 5', [tenantId]),
@@ -940,123 +944,208 @@ export function registerProspectRoutes(app, deps = {}) {
   );
 
   // -------------------------------------------------------------------- busca
-  app.post(
-    '/api/prospect/search',
-    attachTenant,
-    h(async (req, res) => {
-      const tenantId = req.prospectTenantId;
-      const segmento = texto(req.body?.segmento, 120);
-      const cidade = texto(req.body?.cidade, 120);
-      if (!segmento || !cidade) throw falhar(400, 'Informe o segmento e a cidade para buscar negócios.');
-      const chave = deps.placesApiKey ?? process.env.GOOGLE_PLACES_API_KEY;
-      if (!chave) {
-        return res.status(501).json({
-          ok: false,
-          error:
-            'Busca de negócios indisponível: configure GOOGLE_PLACES_API_KEY no servidor para usar o Google Places. Nenhum resultado foi inventado.',
-          code: 'GOOGLE_PLACES_NAO_CONFIGURADO',
-        });
-      }
-      let resposta;
-      try {
-        resposta = await fetchImpl('https://places.googleapis.com/v1/places:searchText', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Goog-Api-Key': chave,
-            'X-Goog-FieldMask':
-              'places.id,places.displayName,places.formattedAddress,places.nationalPhoneNumber,places.internationalPhoneNumber,places.websiteUri,places.rating,places.businessStatus,places.types',
-          },
-          body: JSON.stringify({
-            textQuery: `${segmento} em ${cidade}`,
-            languageCode: 'pt-BR',
-            regionCode: 'BR',
-            maxResultCount: inteiro(req.body?.limite, 20, 1, 20),
-          }),
-          signal: AbortSignal.timeout(15000),
-        });
-      } catch {
-        throw falhar(502, 'Não foi possível consultar o Google Places agora. Tente novamente em instantes.');
-      }
-      const json = await resposta.json().catch(() => ({}));
-      if (!resposta.ok) {
-        throw falhar(502, 'O Google Places recusou a consulta. Verifique a chave GOOGLE_PLACES_API_KEY e as cotas do projeto.');
-      }
-      const negocios = (Array.isArray(json.places) ? json.places : []).map((p) => ({
-        placeId: p.id || '',
-        nome: p.displayName?.text || '',
-        empresa: p.displayName?.text || '',
-        telefone: somenteDigitos(p.internationalPhoneNumber || p.nationalPhoneNumber || ''),
-        email: '',
-        cidade,
-        segmento,
-        endereco: p.formattedAddress || '',
-        site: p.websiteUri || '',
-        avaliacao: p.rating ?? null,
-        statusNegocio: p.businessStatus || '',
-        tipos: Array.isArray(p.types) ? p.types : [],
-      }));
+  // Sem chave por padrão: OpenStreetMap (Nominatim -> Overpass -> Photon/OSM API).
+  // Google Places só opcional atrás de PROSPECT_SEARCH_PROVIDER=google|osm+google + chave.
+  app.post('/api/prospect/search', attachTenant, h(async (req, res) => {
+    const tenantId = req.prospectTenantId;
+    const segmento = texto(req.body?.segmento, 120);
+    const cidade = texto(req.body?.cidade, 120);
+    if (!segmento || !cidade) throw falhar(400, 'Informe o segmento e a cidade para buscar negócios.');
 
-      let leadsCriados = 0;
-      let duplicados = 0;
-      const salvar = req.body?.salvar !== false;
-      if (salvar && negocios.length) {
-        let listaId = req.body?.listaId || req.body?.lista_id || req.body?.lista || null;
-        if (listaId && !(await buscarLista(tenantId, listaId))) throw falhar(404, 'Lista não encontrada.');
-        if (!listaId) {
-          const existente = await prospectOne(
-            tenantId,
-            `SELECT id FROM prospect_lists WHERE tenant_id = ? AND origem = 'google_places' AND nome = ? ORDER BY created_at DESC LIMIT 1`,
-            [tenantId, `${segmento} — ${cidade}`]
-          );
-          if (existente) listaId = existente.id;
-        }
-        if (!listaId) {
-          const agora = agoraIso();
-          listaId = prospectUid('plist');
-          await prospectQuery(
-            tenantId,
-            `INSERT INTO prospect_lists (id, tenant_id, nome, descricao, origem, created_at, updated_at)
-             VALUES (?, ?, ?, ?, 'google_places', ?, ?)`,
-            [listaId, tenantId, `${segmento} — ${cidade}`, 'Negócios encontrados no Google Places.', agora, agora]
-          );
-        }
-        const existentes = await prospectQuery(
-          tenantId,
-          `SELECT telefone, extras FROM prospect_leads WHERE tenant_id = ? AND origem = 'google_places'`,
-          [tenantId]
-        );
-        const placeIds = new Set(existentes.map((r) => parseExtras(r.extras).placeId).filter(Boolean));
-        const telefones = new Set(existentes.map((r) => somenteDigitos(r.telefone)).filter(Boolean));
-        for (const negocio of negocios) {
-          if ((negocio.placeId && placeIds.has(negocio.placeId)) || (negocio.telefone && telefones.has(negocio.telefone))) {
-            duplicados += 1;
-            continue;
-          }
-          await inserirLead(tenantId, {
-            ...negocio,
-            listaId,
-            origem: 'google_places',
-            extras: {
-              placeId: negocio.placeId,
-              endereco: negocio.endereco,
-              site: negocio.site,
-              avaliacao: negocio.avaliacao,
-              statusNegocio: negocio.statusNegocio,
-              tipos: negocio.tipos,
-            },
-          });
-          leadsCriados += 1;
-        }
-        await registrarAtividade(tenantId, {
-          tipo: 'busca_realizada',
-          descricao: `Busca "${segmento}" em ${cidade}: ${negocios.length} negócio(s), ${leadsCriados} lead(s) novo(s).`,
-        });
-        return res.json({ ok: true, negocios, total: negocios.length, leadsCriados, duplicados, listaId });
+    const limite = inteiro(req.body?.limite, 50, 1, 100);
+    const salvar = req.body?.salvar !== false;
+    const provedor = (deps.searchProvider ?? process.env.PROSPECT_SEARCH_PROVIDER ?? 'osm').toLowerCase();
+    const chave = deps.placesApiKey ?? process.env.GOOGLE_PLACES_API_KEY;
+
+    let resultado = null;
+    const avisosExtra = [];
+
+    if ((provedor === 'google' || provedor === 'osm+google') && chave) {
+      try {
+        const url = 'https://places.googleapis.com/v1/places:searchText';
+        const headers = {
+          'Content-Type': 'application/json',
+          'X-Goog-Api-Key': chave,
+          'X-Goog-FieldMask': 'places.id,places.displayName,places.formattedAddress,places.nationalPhoneNumber,places.internationalPhoneNumber,places.websiteUri,places.rating,places.businessStatus,places.types'
+        };
+        const body = {
+          textQuery: `${segmento} em ${cidade}`,
+          languageCode: 'pt-BR',
+          regionCode: 'BR',
+          maxResultCount: Math.min(limite, 20)
+        };
+        const resp = await fetchImpl(url, { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(15000) });
+        const data = await resp.json();
+        if (!resp.ok) throw new Error('Google Places error: ' + resp.status);
+
+        resultado = {
+          negocios: (data.places || []).map(p => ({
+            fonteId: 'google:' + p.id,
+            placeId: p.id,
+            nome: p.displayName?.text || '',
+            empresa: p.displayName?.text || '',
+            telefone: somenteDigitos(p.internationalPhoneNumber || p.nationalPhoneNumber || ''),
+            telefoneTipo: '',
+            email: '',
+            cidade,
+            uf: '',
+            segmento,
+            endereco: p.formattedAddress || '',
+            site: p.websiteUri || '',
+            instagram: '',
+            avaliacao: p.rating ?? null,
+            statusNegocio: p.businessStatus || '',
+            tipos: p.types || [],
+            lat: null,
+            lon: null,
+            score: 0
+          })),
+          fonte: 'google_places',
+          via: 'google',
+          atribuicao: 'Dados do Google Places',
+          cobertura: 'ampla',
+          cidadeResolvida: { nome: cidade, uf: '' },
+          avisos: []
+        };
+      } catch (e) {
+        if (provedor === 'google') throw falhar(502, 'Não foi possível consultar o Google Places agora. Tente novamente em instantes.');
+        avisosExtra.push('Google Places indisponível; usamos a fonte pública OpenStreetMap.');
       }
-      return res.json({ ok: true, negocios, total: negocios.length, leadsCriados, duplicados, listaId: null });
-    })
-  );
+    }
+
+    if (!resultado) {
+      resultado = await buscadorOsm.buscar({ segmento, cidade, limite });
+    }
+
+    const negocios = resultado.negocios || [];
+    const origem = resultado.fonte === 'google_places' ? 'google_places' : 'openstreetmap';
+
+    if (req.body?.enriquecerCnpj === true) {
+      const { cfg } = resolverSegmentoOsm(segmento);
+      const enr = await enriquecerMinhaReceita({
+        fetchImpl,
+        cfg,
+        uf: resultado.cidadeResolvida?.uf,
+        municipioIbge: texto(req.body?.municipioIbge, 10)
+      });
+      resultado.enriquecimento = enr;
+      if (enr.aviso) avisosExtra.push(enr.aviso);
+    }
+
+    const resumoBase = {
+      negocios,
+      total: negocios.length,
+      comTelefone: negocios.filter(n => n.telefone).length,
+      fonte: origem,
+      via: resultado.via,
+      atribuicao: resultado.atribuicao,
+      cobertura: resultado.cobertura,
+      cidadeResolvida: resultado.cidadeResolvida,
+      avisos: [...(resultado.avisos || []), ...avisosExtra],
+      ...(resultado.enriquecimento ? { enriquecimento: resultado.enriquecimento } : {})
+    };
+
+    if (!salvar || negocios.length === 0) {
+      res.json({ ok: true, ...resumoBase, listaId: null });
+      return;
+    }
+
+    let listaId = req.body?.listaId ?? req.body?.lista_id ?? req.body?.lista;
+    if (listaId) {
+      const lista = await buscarLista(tenantId, listaId);
+      if (!lista) throw falhar(404, 'Lista não encontrada.');
+    } else {
+      const nomeLista = `${segmento} — ${resultado.cidadeResolvida.nome}${resultado.cidadeResolvida.uf ? '/' + resultado.cidadeResolvida.uf : ''}`;
+      const existente = await prospectOne(tenantId, 'SELECT id FROM prospect_lists WHERE tenant_id=? AND origem=? AND nome=? ORDER BY created_at DESC LIMIT 1', [tenantId, origem, nomeLista]);
+      if (existente) {
+        listaId = existente.id;
+      } else {
+        const descricao = origem === 'google_places' ? 'Negócios encontrados no Google Places.' : 'Negócios encontrados na fonte pública OpenStreetMap (© OpenStreetMap contributors, ODbL). Cobertura parcial.';
+        const now = agoraIso();
+        const id = prospectUid('plist');
+        await prospectQuery(tenantId, 'INSERT INTO prospect_lists (id, tenant_id, nome, descricao, origem, created_at, updated_at) VALUES (?,?,?,?,?,?,?)', [id, tenantId, nomeLista, descricao, origem, now, now]);
+        listaId = id;
+      }
+    }
+
+    const existentes = await prospectQuery(tenantId, 'SELECT nome, empresa, telefone, cidade, extras FROM prospect_leads WHERE tenant_id=?', [tenantId]);
+    const fonteIdsSet = new Set();
+    const telefonesSet = new Set();
+    const nomeCidadeSet = new Set();
+
+    for (const lead of existentes) {
+      const extras = parseExtras(lead.extras);
+      if (extras.fonteId) fonteIdsSet.add(extras.fonteId);
+      if (extras.placeId) {
+        fonteIdsSet.add(extras.placeId);
+        fonteIdsSet.add('google:' + extras.placeId);
+      }
+      if (lead.telefone) telefonesSet.add(somenteDigitos(lead.telefone));
+      const key = normalizarTexto(lead.empresa || lead.nome) + '|' + normalizarTexto(lead.cidade);
+      nomeCidadeSet.add(key);
+    }
+
+    let leadsCriados = 0;
+    let duplicados = 0;
+
+    for (const neg of negocios) {
+      const fId = neg.fonteId;
+      const pId = neg.placeId;
+      const tel = somenteDigitos(neg.telefone || '');
+      const nCity = normalizarTexto(neg.empresa || neg.nome) + '|' + normalizarTexto(neg.cidade || cidade);
+
+      let isDup = false;
+      if (fId && fonteIdsSet.has(fId)) isDup = true;
+      if (pId) {
+        if (fonteIdsSet.has(pId) || fonteIdsSet.has('google:' + pId)) isDup = true;
+      }
+      if (tel && telefonesSet.has(tel)) isDup = true;
+      if (nomeCidadeSet.has(nCity)) isDup = true;
+
+      if (isDup) {
+        duplicados++;
+        continue;
+      }
+
+      const extraObj = {
+        fonteId: fId,
+        placeId: pId,
+        endereco: neg.endereco,
+        site: neg.site,
+        instagram: neg.instagram,
+        telefoneTipo: neg.telefoneTipo,
+        avaliacao: neg.avaliacao,
+        statusNegocio: neg.statusNegocio,
+        tipos: neg.tipos,
+        lat: neg.lat,
+        lon: neg.lon,
+        atribuicao: resultado.atribuicao
+      };
+
+      await inserirLead(tenantId, {
+        ...neg,
+        listaId,
+        origem,
+        extras: extraObj
+      });
+
+      if (fId) fonteIdsSet.add(fId);
+      if (pId) {
+        fonteIdsSet.add(pId);
+        fonteIdsSet.add('google:' + pId);
+      }
+      if (tel) telefonesSet.add(tel);
+      nomeCidadeSet.add(nCity);
+      leadsCriados++;
+    }
+
+    await registrarAtividade(tenantId, {
+      tipo: 'busca_realizada',
+      descricao: `Busca "${segmento}" em ${cidade}: ${negocios.length} negócio(s), ${leadsCriados} lead(s) novo(s) via ${resultado.fonte}.`
+    });
+
+    res.json({ ok: true, ...resumoBase, leadsCriados, duplicados, listaId });
+  }));
 
   // ---------------------------------------------------------------- relatórios
   app.get(

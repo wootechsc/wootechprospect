@@ -1,5 +1,5 @@
 // Prospecção: dashboard zerado honesto, CRUD de listas/leads, importação CSV,
-// busca sem chave (501) e isolamento entre tenants. Roda no runner existente
+// busca sem chave via OpenStreetMap (fetch fake) e isolamento entre tenants. Roda no runner existente
 // (NODE_ENV=test + ZAPFLOW_TEST_MEMORY=1, SQLite em memória).
 import assert from 'node:assert/strict';
 import express from 'express';
@@ -21,6 +21,15 @@ registerProspectRoutes(app, {
   sendWhatsAppText: async () => ({ sent: true, waId: 'teste' }),
   placesApiKey: '',
   schedulerMs: 0,
+  dormir: async () => {},
+  // Busca SEM chave: fonte pública OpenStreetMap simulada (sem rede no CI).
+  fetchImpl: async (url) => {
+    const u = String(url);
+    const json = u.includes('nominatim')
+      ? [{ osm_type: 'relation', osm_id: 296626, lat: '-27.6157', lon: '-48.6276', boundingbox: ['-27.6626', '-27.5172', '-48.7460', '-48.5686'], address: { municipality: 'Palhoça', 'ISO3166-2-lvl4': 'BR-SC' } }]
+      : { elements: [{ type: 'node', id: 7, tags: { name: 'Barbearia Fonte Pública', shop: 'hairdresser', hairdresser: 'barber', mobile: '(48) 99111-2222' } }] };
+    return { ok: true, status: 200, json: async () => json };
+  },
 });
 const server = app.listen(0);
 const base = `http://127.0.0.1:${server.address().port}`;
@@ -111,10 +120,16 @@ try {
   assert.equal(rel.json.leadsPorOrigem.find((r) => r.origem === 'importacao_csv').total, 2);
   assert.equal(rel.json.leadsPorCidade.find((r) => r.cidade === 'Palhoça').total, 2);
 
-  // Busca sem GOOGLE_PLACES_API_KEY: 501 claro, sem inventar negócio.
+  // Busca SEM chave: funciona via OpenStreetMap, com atribuição ODbL.
   const busca = await api('POST', '/api/prospect/search', { body: { segmento: 'barbearia', cidade: 'Palhoça' } });
-  assert.equal(busca.status, 501);
-  assert.match(busca.json.error, /GOOGLE_PLACES_API_KEY/);
+  assert.equal(busca.status, 200);
+  assert.equal(busca.json.fonte, 'openstreetmap');
+  assert.match(busca.json.atribuicao, /ODbL/);
+  assert.equal(busca.json.total, 1);
+  assert.equal(busca.json.leadsCriados, 1);
+  const busca2 = await api('POST', '/api/prospect/search', { body: { segmento: 'barbearia', cidade: 'Palhoça' } });
+  assert.equal(busca2.json.leadsCriados, 0);
+  assert.equal(busca2.json.duplicados, 1);
 
   // Isolamento: outro tenant não vê nem apaga dados deste.
   const dashB = await api('GET', '/api/prospect/dashboard', { tenant: 'ten_prospect_b' });
@@ -132,7 +147,7 @@ try {
   const apagaLista = await api('DELETE', `/api/prospect/lists/${listaId}`);
   assert.equal(apagaLista.status, 200);
   const listas = await api('GET', '/api/prospect/lists');
-  assert.equal(listas.json.listas.length, 1); // restou "Salões"
+  assert.equal(listas.json.listas.length, 2); // restaram "Salões" e a lista da busca OSM
 
   console.log('✅ Prospecção CRUD/import/dashboard/relatórios/isolamento validados.');
 } finally {

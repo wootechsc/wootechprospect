@@ -18020,3 +18020,137 @@ html[data-theme='dark'] .auth-error {
   z-index: 0;
   background: radial-gradient(ellipse at 100% 100%, rgba(255, 121, 0, 0.14) 0%, transparent 70%);
 }
+/* WooTech Prospect - Menu lateral recolhível mobile (sobrescreve regras antigas em 1024/768px).
+   Estados: .btn-menu-mobile (hambúrguer topbar, só mobile), .menu-mobile-overlay (fundo escuro),
+   .app-shell.menu-mobile-aberto (ativa o drawer lateral). Usa variáveis CSS do tema. */
+
+/* Base: ocultos no desktop */
+.btn-menu-mobile {
+    display: none !important;
+}
+.menu-mobile-overlay {
+    display: none !important;
+    border: 0 !important;
+}
+
+/* Breakpoint ≤1024px: transforme a sidebar em drawer deslizante */
+@media (max-width: 1024px) {
+    .btn-menu-mobile {
+        display: inline-grid !important;
+        place-items: center;
+        width: 38px !important;
+        height: 38px !important;
+        border-radius: 10px !important;
+        border: 1px solid var(--linha) !important;
+        background: var(--superficie) !important;
+        color: var(--tinta-1) !important;
+        cursor: pointer;
+        flex: none !important;
+    }
+
+    .app-shell {
+        grid-template-columns: minmax(0, 1fr) !important;
+    }
+    .app-shell.sidebar-mini {
+        grid-template-columns: minmax(0, 1fr) !important;
+    }
+
+    .sidebar-wrap {
+        position: fixed !important;
+        top: 0 !important;
+        left: 0 !important;
+        height: 100dvh !important;
+        width: min(280px, 86vw) !important;
+        z-index: 100 !important;
+        transform: translateX(-105%) !important;
+        transition: transform 200ms ease !important;
+        box-shadow: var(--sombra-card) !important;
+    }
+
+    .app-shell.menu-mobile-aberto .sidebar-wrap {
+        transform: translateX(0) !important;
+    }
+
+    .sidebar {
+        height: 100% !important;
+        width: 100% !important;
+        overflow-y: auto !important;
+        overflow-x: hidden !important;
+        padding: 16px 12px 14px !important;
+        border-right: 1px solid var(--linha) !important;
+        border-bottom: 0 !important;
+    }
+
+    .nav-list {
+        flex-direction: column !important;
+        overflow: visible !important;
+        gap: 2px !important;
+    }
+
+    .nav-item {
+        width: 100% !important;
+        white-space: normal !important;
+    }
+
+    .sb-mid-toggle {
+        display: none !important;
+    }
+
+    .sb-footer,
+    .sb-tools,
+    .sb-divider {
+        display: flex !important;
+    }
+
+    .sb-footer {
+        flex-direction: column !important;
+        gap: 8px !important;
+    }
+
+    .brand-bar {
+        justify-content: center !important;
+    }
+
+    /* Overlay de fundo clicável apenas quando menu está aberto */
+    .menu-mobile-overlay {
+        display: block !important;
+        position: fixed !important;
+        inset: 0 !important;
+        background: rgba(0, 0, 0, .45) !important;
+        z-index: 90 !important;
+        border: 0 !important;
+        padding: 0 !important;
+        margin: 0 !important;
+    }
+
+    /* Esconde overlay quando menu não está aberto */
+    .app-shell:not(.menu-mobile-aberto) .menu-mobile-overlay {
+        display: none !important;
+    }
+}
+
+/* Breakpoint ≤768px: refinamentos de tamanho e espaço */
+@media (max-width: 768px) {
+    .sidebar-wrap {
+        width: min(280px, 88vw) !important;
+    }
+
+    .moldura {
+        overflow: hidden !important;
+    }
+}
+
+/* Breakpoint ≤560px: esconde data na topbar para evitar estouro */
+@media (max-width: 560px) {
+    .topbar-pill-date {
+        display: none !important;
+    }
+}
+
+/* Acessibilidade: sem transições para usuários que preferem movimento reduzido */
+@media (prefers-reduced-motion: reduce) {
+    .sidebar-wrap,
+    .app-shell.menu-mobile-aberto .sidebar-wrap {
+        transition: none !important;
+    }
+}

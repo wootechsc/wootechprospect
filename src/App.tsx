@@ -33,6 +33,7 @@ import {
   LayoutDashboard,
   LogOut,
   Megaphone,
+  Menu,
   MessageSquare,
   Mic,
   Moon,
@@ -393,6 +394,20 @@ export default function App() {
   const [showNewSupForm, setShowNewSupForm] = useState(false);
   const [showNewMeetForm, setShowNewMeetForm] = useState(false);
   const [sidebarMini, setSidebarMini] = useState(false);
+  const [menuMobileAberto, setMenuMobileAberto] = useState(false);
+
+  // Menu lateral mobile (drawer): fecha ao trocar de tela ou com Escape.
+  useEffect(() => {
+    setMenuMobileAberto(false);
+  }, [tab]);
+  useEffect(() => {
+    if (!menuMobileAberto) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuMobileAberto(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [menuMobileAberto]);
   const [showContactPanel, setShowContactPanel] = useState(true);
   // No celular a lista e a conversa ocupam a tela inteira, uma de cada vez.
   const [mobileConversationOpen, setMobileConversationOpen] = useState(false);
@@ -1237,7 +1252,15 @@ export default function App() {
   const operationsStage = tab === 'operations';
 
   return (
-    <div className={`app-shell ${sidebarMini ? 'sidebar-mini' : ''} ${consultaStage ? 'consulta-stage' : ''} ${agentsStage ? 'agents-stage' : ''} ${operationsStage ? 'operations-stage' : ''}`}>
+    <div className={`app-shell ${sidebarMini ? 'sidebar-mini' : ''} ${menuMobileAberto ? 'menu-mobile-aberto' : ''} ${consultaStage ? 'consulta-stage' : ''} ${agentsStage ? 'agents-stage' : ''} ${operationsStage ? 'operations-stage' : ''}`}>
+      {menuMobileAberto && (
+        <button
+          className="menu-mobile-overlay"
+          type="button"
+          aria-label="Fechar menu"
+          onClick={() => setMenuMobileAberto(false)}
+        />
+      )}
       <div className="sidebar-wrap">
         <button
           className="sb-mid-toggle"
@@ -1392,6 +1415,15 @@ export default function App() {
         {/* Cabeçalho compartilhado WooTech Prospect com breadcrumb, empresa ativa e ação contextual */}
         <header className="moldura">
           <div className="topbar-left" style={{ gap: 10 }}>
+            <button
+              className="btn-menu-mobile"
+              type="button"
+              aria-label={menuMobileAberto ? 'Fechar menu lateral' : 'Abrir menu lateral'}
+              aria-expanded={menuMobileAberto}
+              onClick={() => setMenuMobileAberto((v) => !v)}
+            >
+              {menuMobileAberto ? <X size={18} /> : <Menu size={18} />}
+            </button>
             {tab !== 'saas' && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
                 <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--tinta-3)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
@@ -1463,7 +1495,7 @@ export default function App() {
                 setSystemSubTab('configuracoes');
                 setTab('connections');
               }}
-              title={`${data.systemConfig?.operatorName || authUser.name || 'Perfil'} — Conta e preferências`}
+              title={`${authUser.name || data.systemConfig?.operatorName || 'Perfil'} — Conta e preferências`}
               aria-label="Abrir perfil e configurações da conta"
             >
               {data.systemConfig?.operatorAvatar ? (
@@ -1476,7 +1508,7 @@ export default function App() {
                 />
               ) : (
                 <span className="topbar-profile-initials">
-                  {(data.systemConfig?.operatorName || authUser.name || 'WT')
+                  {(authUser.name || data.systemConfig?.operatorName || 'WT')
                     .trim()
                     .split(/\s+/)
                     .slice(0, 2)
@@ -1526,7 +1558,7 @@ export default function App() {
         {/* TELA 0: DASHBOARD — Fonte única unificada com o Financeiro 3.0 */}
         {tab === 'dashboard' && (
           <ProspectDashboard
-            nomeUsuario={data.systemConfig?.operatorName || authUser.name || ''}
+            nomeUsuario={authUser.name || data.systemConfig?.operatorName || ''}
             onNovaProspeccao={() => setTab('prospeccao')}
             onVerCampanhas={() => setTab('campanhas')}
             onVerLeads={() => setTab('leads')}
