@@ -267,6 +267,9 @@ export default function App() {
   const [authChecked, setAuthChecked] = useState(false);
   const [authInitialized, setAuthInitialized] = useState(true);
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+  // Mega Admin (dono da plataforma) tambem opera o portal da empresa:
+  // entra por padrao no WooTech Prospect e alterna para o Mega Admin.
+  const [activePortal, setActivePortal] = useState<'tenant' | 'mega'>('tenant');
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [onboardingStart, setOnboardingStart] = useState<'perfil' | 'whatsapp'>('perfil');
   const [data, setData] = useState<BootstrapData | null>(null);
@@ -854,7 +857,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (authUser && authUser.platform_role !== 'mega_admin' && authUser.platform_role !== 'reseller_admin') {
+    if (authUser && authUser.platform_role !== 'reseller_admin') {
       loadBootstrap();
     }
   }, [authUser]);
@@ -1162,11 +1165,12 @@ export default function App() {
     );
   }
 
-  // Portal 1 — Exclusivo Mega Admin (Dono da Plataforma SaaS)
-  if (authUser.platform_role === 'mega_admin') {
+  // Portal 1 — Mega Admin (Dono da Plataforma SaaS), sob demanda:
+  // o padrao e o portal da empresa (WooTech Prospect).
+  if (authUser.platform_role === 'mega_admin' && activePortal === 'mega') {
     return (
       <React.Suspense fallback={<div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center' }}>Carregando Painel Mega Admin...</div>}>
-        <MegaAdminApp user={authUser} onLogout={handleLogout} />
+        <MegaAdminApp user={authUser} onLogout={handleLogout} onOpenTenant={() => setActivePortal('tenant')} />
       </React.Suspense>
     );
   }
@@ -1444,6 +1448,11 @@ export default function App() {
             <button className="topbar-circle-btn" type="button" onClick={loadBootstrap} title="Atualizar" aria-label="Atualizar">
               <RefreshCw size={15} />
             </button>
+            {authUser.platform_role === 'mega_admin' && (
+              <button className="topbar-circle-btn" type="button" onClick={() => setActivePortal('mega')} title="Mega Admin (plataforma)" aria-label="Abrir Mega Admin">
+                <Building2 size={15} />
+              </button>
+            )}
             <button className="topbar-circle-btn" type="button" onClick={handleLogout} title={`Sair (${authUser.email})`} aria-label="Sair da conta">
               <LogOut size={15} />
             </button>
