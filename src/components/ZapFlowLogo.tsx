@@ -2,12 +2,12 @@ import React from 'react';
 import { WootechLogo } from './WootechLogo';
 
 /**
- * Compatibility wrapper preserving existing imports while rendering the official Wootech CRM mark.
+ * Compatibility wrapper preserving existing imports while rendering the official WooTech Prospect mark.
  */
 export function ZapFlowLogo({
   size = 38,
   onClick,
-  title = 'Wootech CRM',
+  title = 'WooTech Prospect',
   className = '',
   hero = false,
 }: {

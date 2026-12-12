@@ -40,6 +40,7 @@ import { ThemeSettingsTab } from './ThemeSettingsTab';
 import { GoogleCalendarConnectionPanel } from './GoogleCalendarConnectionPanel';
 import { emitZapFlowSync } from '../lib/liveSync';
 import { copyToClipboard } from '../lib/clipboard';
+import { friendlyWhatsAppProviderLabel, sanitizeProviderTerms } from '../lib/provider-labels';
 
 export type SystemSubTab = 'provedores' | 'chaves' | 'configuracoes' | 'travas' | 'tema';
 
@@ -167,10 +168,12 @@ const GROUP_ICONS: Record<string, React.ReactNode> = {
 const GROUP_ORDER = ['ia', 'whatsapp', 'agenda', 'midia', 'checkout', 'voz', 'transcricao', 'email', 'apis_externas', 'mcp'];
 
 const PROVIDER_MONOGRAM: Record<string, string> = {
-  baileys: 'WA',
-  evolution: 'Ev',
-  meta: 'Me',
-  zapi: 'ZA',
+  baileys: 'QR',
+  evolution: 'API',
+  meta: 'M',
+  zapi: 'API',
+  uazapi: 'API',
+  waha: 'API',
   anthropic: 'Cl',
   openai: 'AI',
   gemini: 'Ge',
@@ -193,6 +196,13 @@ const PROVIDER_MONOGRAM: Record<string, string> = {
   webhook_padrao: 'WH',
   mcp_local: 'MCP',
 };
+
+/** Cliente final nunca vê nome de motor WhatsApp: só API não oficial / API do Meta. */
+function providerDisplayName(groupId: string, provider: { id: string; nome: string }): string {
+  return groupId === 'whatsapp'
+    ? friendlyWhatsAppProviderLabel(provider.id)
+    : sanitizeProviderTerms(provider.nome);
+}
 
 const DAYS_PT = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
 
@@ -395,7 +405,7 @@ export function ConnectionsHub({
       setResumo(out.resumo || {});
       setConfigOpen(false);
       await refreshBootstrap();
-      onToast(`${activeProvider.nome} salvo e ativado`);
+      onToast(`${providerDisplayName(activeGroup.id, activeProvider)}: salvo e ativado`);
       // Auto-test right after saving
       const tr = await fetch(`/api/system/connections/${activeGroup.id}/${activeProvider.id}/test`, { method: 'POST' });
       const tout = await tr.json();
@@ -416,7 +426,7 @@ export function ConnectionsHub({
       if (!r.ok || !out.ok) throw new Error(out.error || 'Falha ao ativar.');
       setResumo(out.resumo || {});
       await refreshBootstrap();
-      onToast(`${activeProvider.nome} agora está em uso`);
+      onToast(`${providerDisplayName(activeGroup.id, activeProvider)} agora está em uso`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Falha ao ativar.');
     } finally {
@@ -453,7 +463,7 @@ export function ConnectionsHub({
       setConfirmRemoveProvider(false);
       setConfigOpen(false);
       await refreshBootstrap();
-      onToast(`Chaves de ${activeProvider.nome} removidas`);
+      onToast(`Chaves de ${providerDisplayName(activeGroup.id, activeProvider)} removidas`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Falha ao remover.');
     } finally {
@@ -705,7 +715,7 @@ export function ConnectionsHub({
         </div>
       </div>
 
-      {error && <p className="proposal-error" role="alert">{error}</p>}
+      {error && <p className="proposal-error" role="alert">{sanitizeProviderTerms(error)}</p>}
 
       {/* === SUB-ABA 1: CONEXÕES (Bento Health + 7 grupos Garimpo) === */}
       {subTab === 'provedores' && activeGroup && activeProvider && (
@@ -715,7 +725,7 @@ export function ConnectionsHub({
               <div className="bento-head">
                 <div>
                   <div className="bento-title">WhatsApp</div>
-                  <div className="bento-sub">{resumo.whatsapp?.ativo ? `Ativo: ${resumo.whatsapp.ativo}` : 'Aguardando conexão'}</div>
+                  <div className="bento-sub">{resumo.whatsapp?.ativo ? `Ativo: ${friendlyWhatsAppProviderLabel(resumo.whatsapp.ativo)}` : 'Aguardando conexão'}</div>
                 </div>
                 <span className="bento-arrow"><ArrowUpRight size={15} /></span>
               </div>
@@ -778,7 +788,8 @@ export function ConnectionsHub({
             {groups.map((g) => {
               const sel = g.id === activeGroup.id;
               const activeId = resumo[g.id]?.ativo;
-              const activeName = g.provedores.find((pp) => pp.id === activeId)?.nome;
+              const activeProviderRef = g.provedores.find((pp) => pp.id === activeId);
+              const activeName = activeProviderRef ? providerDisplayName(g.id, activeProviderRef) : undefined;
               return (
                 <button
                   key={g.id}
@@ -804,7 +815,7 @@ export function ConnectionsHub({
           </nav>
 
           {activeGroup.multiplo && (
-            <div className="sys-provider-grid" role="tablist" aria-label={activeGroup.pergunta}>
+            <div className="sys-provider-grid" role="tablist" aria-label={sanitizeProviderTerms(activeGroup.pergunta)}>
               {activeGroup.provedores.map((p) => {
                 const sel = p.id === activeProvider.id;
                 const emUso = groupSummary.ativo === p.id;
@@ -831,8 +842,8 @@ export function ConnectionsHub({
                       </span>
                     </span>
                     <span className="sys-provider-body">
-                      <strong>{p.nome}</strong>
-                      <span>{p.resumo}</span>
+                      <strong>{providerDisplayName(activeGroup.id, p)}</strong>
+                      <span>{sanitizeProviderTerms(p.resumo)}</span>
                     </span>
                   </button>
                 );
@@ -882,7 +893,7 @@ export function ConnectionsHub({
               <span className="sys-brand-tile lg">{PROVIDER_MONOGRAM[activeProvider.id] || activeProvider.id.slice(0, 2).toUpperCase()}</span>
               <div className="sys-detail-info">
                 <div className="sys-detail-title-row">
-                  <h3>{activeProvider.nome}</h3>
+                  <h3>{providerDisplayName(activeGroup.id, activeProvider)}</h3>
                   {isCurrentActive ? (
                     <span className="selo selo-ok">ligado</span>
                   ) : savedCurrent ? (
@@ -891,10 +902,10 @@ export function ConnectionsHub({
                     <span className="selo selo-alerta">não configurado</span>
                   )}
                 </div>
-                <p>{activeProvider.resumo}</p>
+                <p>{sanitizeProviderTerms(activeProvider.resumo)}</p>
                 {activeProvider.ondePegar && (
                   <a href={activeProvider.ondePegar.link} target="_blank" rel="noreferrer" className="sys-ext-link">
-                    Onde pegar: {activeProvider.ondePegar.texto} <ExternalLink size={12} />
+                    Onde pegar: {sanitizeProviderTerms(activeProvider.ondePegar.texto)} <ExternalLink size={12} />
                   </a>
                 )}
               </div>
@@ -915,16 +926,16 @@ export function ConnectionsHub({
             {testResult && (
               <div className={`sys-test-banner ${testResult.ok ? 'ok' : 'err'}`} role="status">
                 {testResult.ok ? <Check size={15} /> : <X size={15} />}
-                <span>{testResult.text}</span>
+                <span>{sanitizeProviderTerms(testResult.text)}</span>
               </div>
             )}
 
-            {/* Official Meta Cloud API Webhook Helper */}
+            {/* Webhook da conexão WhatsApp */}
             {activeGroup.id === 'whatsapp' && activeProvider.id !== 'baileys' && (
               <div className="sys-native-box">
                 <div className="sys-native-row">
                   <div>
-                    <strong>URL do webhook ({activeProvider.nome})</strong>
+                    <strong>URL do webhook ({providerDisplayName(activeGroup.id, activeProvider)})</strong>
                     <p>
                       {activeProvider.id === 'meta'
                         ? 'Cadastre esta URL no Meta for Developers (WhatsApp → Configuração → Webhook) usando o mesmo Verify Token abaixo.'
@@ -950,27 +961,27 @@ export function ConnectionsHub({
               <div className="sys-test-banner err" role="alert">
                 <AlertTriangle size={15} />
                 <span>
-                  <strong>API não oficial — risco de banimento:</strong> {activeProvider.nome} usa automação fora da API oficial da Meta e pode resultar em bloqueio ou banimento do número. Para produção no CRM, use a <strong>API Oficial da Meta (Cloud API)</strong>.
+                  <strong>API não oficial — risco de banimento:</strong> esta conexão usa automação fora da API do Meta e pode resultar em bloqueio ou banimento do número. Para produção, use a <strong>API do Meta</strong>.
                 </span>
               </div>
             )}
 
-            {/* Native Baileys QR panel */}
+            {/* Painel QR Code da API não oficial */}
             {activeGroup.id === 'whatsapp' && activeProvider.id === 'baileys' && (
               <div className="sys-native-box">
                 <div className="onb-wa-warn" role="note">
                   <AlertTriangle size={18} />
                   <div>
-                    <strong>Baileys não é oficial.</strong>
+                    <strong>A conexão via QR Code não é oficial.</strong>
                     <p>
-                      Imita o WhatsApp Web, sem aval da Meta. Disparo em massa ou muita automática para quem não te conhece pode
-                      <strong> bloquear o número</strong>. Para CRM em produção, use a <strong>Meta Cloud API (oficial)</strong>.
+                      Imita o WhatsApp Web, sem aval da Meta. Disparo em massa ou muita mensagem automática para quem não te conhece pode
+                      <strong> bloquear o número</strong>. Para produção, use a <strong>API do Meta</strong>.
                     </p>
                   </div>
                 </div>
                 <div className="sys-native-row">
                   <div>
-                    <strong>Status do Baileys local</strong>
+                    <strong>Status da conexão via QR Code</strong>
                     <p>{data.whatsapp.connectedUser ? `Conectado como ${data.whatsapp.connectedUser.name}` : `Estado atual: ${data.whatsapp.status}`}</p>
                   </div>
                   <div className="sys-detail-actions">
@@ -1057,7 +1068,7 @@ export function ConnectionsHub({
               <dl className="sys-saved-grid">
                 {activeProvider.campos.map((c) => (
                   <div key={c.id}>
-                    <dt>{c.rotulo}</dt>
+                    <dt>{sanitizeProviderTerms(c.rotulo)}</dt>
                     <dd className={c.secreto ? 'mono' : ''}>
                       {savedCurrent[c.id]?.preenchido ? savedCurrent[c.id].mostra : '—'}
                     </dd>
@@ -1084,7 +1095,7 @@ export function ConnectionsHub({
                 <span className="sys-expand-left">
                   <span className="sys-icon-chip sm"><Lock size={15} /></span>
                   <span>
-                    <strong>{savedCurrent ? 'Trocar as chaves' : `Configurar ${activeProvider.nome}`}</strong>
+                    <strong>{savedCurrent ? 'Trocar as chaves' : `Configurar ${providerDisplayName(activeGroup.id, activeProvider)}`}</strong>
                     <small>
                       {savedCurrent
                         ? `${activeProvider.campos.filter((c) => savedCurrent[c.id]?.preenchido).length} de ${activeProvider.campos.length} campos preenchidos · cifrados no banco`
@@ -1110,12 +1121,12 @@ export function ConnectionsHub({
                               checked={Boolean(fieldValues[c.id])}
                               onChange={(e) => setFieldValues((prev) => ({ ...prev, [c.id]: e.target.checked }))}
                             />
-                            <span>{c.rotulo}</span>
+                            <span>{sanitizeProviderTerms(c.rotulo)}</span>
                           </label>
                         ) : (
                           <label key={c.id} className="sys-field">
                             <span>
-                              {c.rotulo}
+                              {sanitizeProviderTerms(c.rotulo)}
                               {c.opcional && <small> · opcional</small>}
                             </span>
                             <input
@@ -1123,7 +1134,7 @@ export function ConnectionsHub({
                               className={c.secreto ? 'mono' : ''}
                               value={String(fieldValues[c.id] ?? '')}
                               onChange={(e) => setFieldValues((prev) => ({ ...prev, [c.id]: e.target.value }))}
-                              placeholder={c.secreto && savedCurrent?.[c.id]?.preenchido ? savedCurrent[c.id].mostra : c.exemplo || ''}
+                              placeholder={c.secreto && savedCurrent?.[c.id]?.preenchido ? savedCurrent[c.id].mostra : sanitizeProviderTerms(c.exemplo) || ''}
                               autoComplete="off"
                               spellCheck={false}
                               list={c.sugestoes ? `sug-${activeGroup.id}-${activeProvider.id}-${c.id}` : undefined}
@@ -1137,7 +1148,7 @@ export function ConnectionsHub({
                               <small>
                                 {c.secreto && savedCurrent?.[c.id]?.preenchido
                                   ? `Guardado (${savedCurrent[c.id].mostra}). Deixe vazio para manter.`
-                                  : c.dica}
+                                  : sanitizeProviderTerms(c.dica)}
                               </small>
                             )}
                           </label>
@@ -1238,7 +1249,7 @@ export function ConnectionsHub({
               ) : (
                 <div className="sys-empty-card">
                   <strong>Nenhum agente conectado</strong>
-                  <p>Crie uma chave para Claude Code, Codex, n8n ou qualquer automação externa operar o Wootech CRM.</p>
+                  <p>Crie uma chave para Claude Code, Codex, n8n ou qualquer automação externa operar o WooTech Prospect.</p>
                 </div>
               )}
 

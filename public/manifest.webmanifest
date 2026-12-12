@@ -1,7 +1,7 @@
 {
-  "name": "Wootech CRM",
-  "short_name": "Wootech CRM",
-  "description": "Plataforma Comercial, Atendimento WhatsApp e IA Empresarial",
+  "name": "WooTech Prospect",
+  "short_name": "WooTech Prospect",
+  "description": "Plataforma comercial, atendimento no WhatsApp e IA empresarial",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#0B0C0F",

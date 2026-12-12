@@ -27,6 +27,11 @@ import {
 } from 'lucide-react';
 import './saas.css';
 import { emitZapFlowSync } from '../../lib/liveSync';
+import {
+  friendlyWhatsAppProviderKind,
+  friendlyWhatsAppProviderLabel,
+  sanitizeProviderTerms,
+} from '../../lib/provider-labels';
 
 interface InstanceItem {
   id: string;
@@ -109,14 +114,8 @@ const STATUS_LABELS_PT: Record<string, string> = {
   SUSPENDED: 'Pausada',
 };
 
-const PROVIDER_LABELS: Record<string, string> = {
-  baileys: 'BAILEYS',
-  waha: 'WAHA',
-  meta: 'META CLOUD',
-  evolution: 'EVOLUTION',
-  zapi: 'Z-API',
-  uazapi: 'UAZAPI',
-};
+// Cliente final vê só o tipo de conexão; o motor fica no admin da plataforma.
+const providerKindLabel = friendlyWhatsAppProviderKind;
 
 function getStatusTone(status: string): 'connected' | 'waiting' | 'qr' | 'error' | 'disconnected' | 'neutral' {
   switch (status) {
@@ -141,8 +140,8 @@ function getStatusTone(status: string): 'connected' | 'waiting' | 'qr' | 'error'
 
 function getStatusDescription(inst: InstanceItem): string {
   if (inst.status === 'AWAITING_CONFIG') {
-    if (inst.provider === 'waha') return 'Instância criada, mas o servidor WAHA ainda não foi configurado.';
-    return inst.last_error || 'Instância criada, aguardando configuração de credenciais para operar.';
+    if (inst.provider === 'waha') return 'Instância criada, mas a conexão ainda não foi configurada.';
+    return sanitizeProviderTerms(inst.last_error) || 'Instância criada, aguardando configuração de credenciais para operar.';
   }
   if (inst.status === 'CONNECTED') {
     return inst.phone_number
@@ -156,7 +155,7 @@ function getStatusDescription(inst: InstanceItem): string {
     return 'QR Code disponível. Escaneie no WhatsApp do celular para concluir a conexão.';
   }
   if (inst.status === 'ERROR') {
-    return inst.last_error || 'Ocorreu um erro ao conectar esta instância. Verifique a configuração ou os logs.';
+    return sanitizeProviderTerms(inst.last_error) || 'Ocorreu um erro ao conectar esta instância. Verifique a configuração ou o histórico de conexão.';
   }
   if (inst.status === 'STOPPED' || inst.status === 'SUSPENDED') {
     return 'A instância está pausada. Clique em Conectar para retomar o atendimento.';
@@ -164,7 +163,7 @@ function getStatusDescription(inst: InstanceItem): string {
   if (inst.status === 'CREATED') {
     return 'Instância cadastrada e pronta para iniciar a primeira conexão.';
   }
-  return inst.last_error || 'A instância está desconectada. Conecte para voltar a utilizar.';
+  return sanitizeProviderTerms(inst.last_error) || 'A instância está desconectada. Conecte para voltar a utilizar.';
 }
 
 function formatDateTime(iso?: string | null): string {
@@ -225,7 +224,7 @@ export function WhatsAppInstancesHub({ openNewSignal = 0, availableAgents = [] }
   const [cfgPhoneId, setCfgPhoneId] = useState('');
   const [cfgToken, setCfgToken] = useState('');
 
-  // Modal: WAHA Servers Registry
+  // Modal: registro de servidores de conexão
   const [showWahaServersModal, setShowWahaServersModal] = useState(false);
   const [srvName, setSrvName] = useState('');
   const [srvUrl, setSrvUrl] = useState('');
@@ -356,11 +355,12 @@ export function WhatsAppInstancesHub({ openNewSignal = 0, availableAgents = [] }
   const filteredInstances = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return instances.filter((inst) => {
-      if (providerFilter !== 'all' && inst.provider !== providerFilter) return false;
+      if (providerFilter === 'meta' && inst.provider !== 'meta') return false;
+      if (providerFilter === 'unofficial' && inst.provider === 'meta') return false;
       if (statusFilter !== 'all' && inst.status !== statusFilter) return false;
       if (departmentFilter !== 'all' && (inst.department_id || '') !== departmentFilter) return false;
       if (q) {
-        const hay = `${inst.name} ${inst.provider} ${inst.phone_number || ''} ${inst.department_id || ''} ${inst.nodeName || ''}`.toLowerCase();
+        const hay = `${inst.name} ${providerKindLabel(inst.provider)} ${inst.phone_number || ''} ${inst.department_id || ''} ${inst.nodeName || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -433,12 +433,12 @@ export function WhatsAppInstancesHub({ openNewSignal = 0, availableAgents = [] }
       await loadAll();
 
       if (created.status === 'AWAITING_CONFIG') {
-        setFeedback(`Rascunho "${created.name}" salvo com status Aguardando configuração.`);
+        setFeedback(`Rascunho "${created.name}" salvo como Aguardando configuração.`);
       } else if (created.provider === 'baileys' || created.provider === 'waha') {
         // Já inicia a sessão e abre o QR Code automaticamente ao criar
         await handleConnect(created, false);
       } else {
-        setFeedback(`Instância "${created.name}" (${PROVIDER_LABELS[created.provider] || created.provider}) registrada.`);
+        setFeedback(`Instância "${created.name}" (${friendlyWhatsAppProviderLabel(created.provider)}) registrada.`);
       }
     } catch (err: any) {
       setError(err?.message || 'Erro ao criar instância.');
@@ -539,7 +539,7 @@ export function WhatsAppInstancesHub({ openNewSignal = 0, availableAgents = [] }
           lastError: json.instance?.last_error || null,
         });
       } else {
-        setFeedback(`Conexão iniciada para "${inst.name}" (${STATUS_LABELS_PT[json.instance?.status] || json.instance?.status}).`);
+        setFeedback(`Conexão iniciada para "${inst.name}" (${STATUS_LABELS_PT[json.instance?.status] || 'em andamento'}).`);
       }
       await loadAll();
     } catch (err: any) {
@@ -591,7 +591,7 @@ export function WhatsAppInstancesHub({ openNewSignal = 0, availableAgents = [] }
   }
 
   async function handleDelete(inst: InstanceItem) {
-    if (!window.confirm(`Excluir a instância "${inst.name}" (${PROVIDER_LABELS[inst.provider] || inst.provider})?\nO histórico comercial do CRM será preservado.`)) {
+    if (!window.confirm(`Excluir a instância "${inst.name}" (${friendlyWhatsAppProviderLabel(inst.provider)})?\nO histórico comercial da plataforma será preservado.`)) {
       return;
     }
     const resp = await fetch(`/api/saas/whatsapp/instances/${encodeURIComponent(inst.id)}`, {
@@ -638,14 +638,14 @@ export function WhatsAppInstancesHub({ openNewSignal = 0, availableAgents = [] }
         }),
       });
       const json = await resp.json().catch(() => ({}));
-      if (!resp.ok) throw new Error(json?.error || 'Falha ao cadastrar servidor WAHA.');
+      if (!resp.ok) throw new Error(json?.error || 'Falha ao cadastrar servidor de conexão.');
       setSrvName('');
       setSrvUrl('');
       setSrvApiKey('');
-      setFeedback(`Servidor WAHA "${json.server?.name}" cadastrado com API Key protegida.`);
+      setFeedback(`Servidor de conexão "${json.server?.name}" cadastrado com chave de API protegida.`);
       await loadAll();
     } catch (err: any) {
-      setError(err?.message || 'Erro ao cadastrar servidor WAHA.');
+      setError(err?.message || 'Erro ao cadastrar servidor de conexão.');
     } finally {
       setSubmitting(false);
     }
@@ -672,7 +672,7 @@ export function WhatsAppInstancesHub({ openNewSignal = 0, availableAgents = [] }
         msg: r?.ok ? `Conexão bem-sucedida (${r.latencyMs}ms · HTTP ${r.status})` : r?.error || 'Servidor inacessível.',
       });
     } catch {
-      setTestResult({ ok: false, msg: 'Falha ao testar servidor WAHA.' });
+      setTestResult({ ok: false, msg: 'Falha ao testar servidor de conexão.' });
     } finally {
       setTestingServerId(null);
     }
@@ -691,8 +691,8 @@ export function WhatsAppInstancesHub({ openNewSignal = 0, availableAgents = [] }
       setTestResult({
         ok: Boolean(r?.ok),
         msg: r?.ok
-          ? `"${server.name}" online (${r.latencyMs}ms · HTTP ${r.status})`
-          : `"${server.name}": ${r?.error || 'offline'}`,
+          ? `"${server.name}" no ar (${r.latencyMs} ms · HTTP ${r.status})`
+          : `"${server.name}": ${r?.error || 'fora do ar'}`,
       });
       await loadAll();
     } finally {
@@ -701,7 +701,7 @@ export function WhatsAppInstancesHub({ openNewSignal = 0, availableAgents = [] }
   }
 
   async function handleDeleteWahaServer(server: WahaServerItem) {
-    if (!window.confirm(`Remover servidor WAHA "${server.name}" (${server.base_url})?`)) return;
+    if (!window.confirm(`Remover o servidor de conexão "${server.name}" (${server.base_url})?`)) return;
     await fetch(`/api/saas/whatsapp/waha-servers/${encodeURIComponent(server.id)}`, {
       method: 'DELETE',
       credentials: 'include',
@@ -728,7 +728,7 @@ export function WhatsAppInstancesHub({ openNewSignal = 0, availableAgents = [] }
               setShowWahaServersModal(true);
             }}
           >
-            <Server size={15} /> Servidores WAHA ({wahaServers.length})
+            <Server size={15} /> Servidores de conexão ({wahaServers.length})
           </button>
           <button type="button" className="wt-btn-primary" onClick={() => setShowNewModal(true)}>
             <Plus size={16} /> Nova instância
@@ -779,15 +779,15 @@ export function WhatsAppInstancesHub({ openNewSignal = 0, availableAgents = [] }
         </div>
       </div>
 
-      {/* WAHA Warning Banner */}
+      {/* Alerta de conexão não oficial não configurada */}
       {hasUnconfiguredWaha && (
         <div className="wt-waha-banner" role="alert">
           <div className="wt-waha-banner-left">
             <AlertTriangle size={22} className="wt-waha-banner-ico" />
             <div>
-              <div className="wt-waha-banner-title">Servidor WAHA não configurado</div>
+              <div className="wt-waha-banner-title">Conexão via API não oficial indisponível no momento</div>
               <div className="wt-waha-banner-desc">
-                Para que as instâncias do tipo WAHA funcionem, configure o servidor nas configurações da plataforma.
+                Verifique a configuração da plataforma para liberar as instâncias via API não oficial.
               </div>
             </div>
           </div>
@@ -799,7 +799,7 @@ export function WhatsAppInstancesHub({ openNewSignal = 0, availableAgents = [] }
               setShowWahaServersModal(true);
             }}
           >
-            Configurar servidor WAHA
+            Configurar conexão
           </button>
         </div>
       )}
@@ -808,7 +808,7 @@ export function WhatsAppInstancesHub({ openNewSignal = 0, availableAgents = [] }
       {error && (
         <div className="wt-alert is-error" role="alert">
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-            <ShieldAlert size={16} /> {error}
+            <ShieldAlert size={16} /> {sanitizeProviderTerms(error)}
           </span>
           <button type="button" className="wt-btn-icon" style={{ width: 26, height: 26 }} onClick={() => setError(null)} aria-label="Fechar erro">
             <X size={14} />
@@ -819,7 +819,7 @@ export function WhatsAppInstancesHub({ openNewSignal = 0, availableAgents = [] }
       {feedback && (
         <div className="wt-alert is-success" role="status">
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-            <CheckCircle2 size={16} /> {feedback}
+            <CheckCircle2 size={16} /> {sanitizeProviderTerms(feedback)}
           </span>
           <button type="button" className="wt-btn-icon" style={{ width: 26, height: 26 }} onClick={() => setFeedback(null)} aria-label="Fechar aviso">
             <X size={14} />
@@ -839,14 +839,10 @@ export function WhatsAppInstancesHub({ openNewSignal = 0, availableAgents = [] }
           />
         </div>
 
-        <select className="wt-select" value={providerFilter} onChange={(e) => setProviderFilter(e.target.value)} aria-label="Filtrar por provedor">
-          <option value="all">Todos os provedores</option>
-          <option value="baileys">Baileys (Nativo)</option>
-          <option value="waha">WAHA</option>
-          <option value="meta">Meta Cloud API</option>
-          <option value="evolution">Evolution API</option>
-          <option value="zapi">Z-API</option>
-          <option value="uazapi">UAZAPI</option>
+        <select className="wt-select" value={providerFilter} onChange={(e) => setProviderFilter(e.target.value)} aria-label="Filtrar por tipo de conexão">
+          <option value="all">Todos os tipos de conexão</option>
+          <option value="unofficial">API não oficial</option>
+          <option value="meta">API do Meta</option>
         </select>
 
         <select className="wt-select" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} aria-label="Filtrar por status">
@@ -892,7 +888,7 @@ export function WhatsAppInstancesHub({ openNewSignal = 0, availableAgents = [] }
           </div>
           <p style={{ fontSize: 13, color: 'var(--tinta-2)', maxWidth: 420 }}>
             {instances.length === 0
-              ? 'Conecte via Baileys nativo, WAHA complementar, Meta Cloud API ou Evolution API para iniciar o atendimento.'
+              ? 'Conecte via API não oficial (QR Code) ou API do Meta para iniciar o atendimento.'
               : 'Limpe os filtros ou cadastre uma nova instância.'}
           </p>
           {instances.length === 0 && (
@@ -905,7 +901,7 @@ export function WhatsAppInstancesHub({ openNewSignal = 0, availableAgents = [] }
         <div className="wt-inst-grid">
           {filteredInstances.map((inst) => {
             const tone = getStatusTone(inst.status);
-            const labelPt = inst.statusLabel || STATUS_LABELS_PT[inst.status] || inst.status;
+            const labelPt = sanitizeProviderTerms(inst.statusLabel) || STATUS_LABELS_PT[inst.status] || inst.status;
             const isInit = ['INITIALIZING', 'AUTHENTICATING', 'RECONNECTING'].includes(inst.status);
             const isConnected = inst.status === 'CONNECTED';
             const isAwaiting = inst.status === 'AWAITING_CONFIG';
@@ -917,7 +913,7 @@ export function WhatsAppInstancesHub({ openNewSignal = 0, availableAgents = [] }
                   <div className="wt-inst-card-top">
                     <div style={{ minWidth: 0 }}>
                       <div className="wt-inst-name">{inst.name}</div>
-                      <span className="wt-inst-prov">{PROVIDER_LABELS[inst.provider] || inst.provider}</span>
+                      <span className="wt-inst-prov">{providerKindLabel(inst.provider)}</span>
                     </div>
                     <span className={`wt-status-pill is-${tone}`}>
                       {isConnected && <CheckCircle2 size={12} />}
@@ -1073,7 +1069,7 @@ export function WhatsAppInstancesHub({ openNewSignal = 0, availableAgents = [] }
                           handleOpenLogs(inst);
                         }}
                       >
-                        <ScrollText size={14} /> Consultar logs
+                        <ScrollText size={14} /> Consultar histórico
                       </button>
                       <button
                         type="button"
@@ -1118,14 +1114,14 @@ export function WhatsAppInstancesHub({ openNewSignal = 0, availableAgents = [] }
                     />
                   </div>
                   <div className="wt-field">
-                    <label>Provedor *</label>
+                    <label>Tipo de conexão *</label>
                     <select className="wt-input" value={newProvider} onChange={(e) => setNewProvider(e.target.value)}>
-                      <option value="baileys">Baileys (Nativo · QR Code)</option>
-                      <option value="waha">WAHA (Complementar · Multi-servidor)</option>
-                      <option value="meta">Meta Cloud API (Oficial)</option>
-                      <option value="evolution">Evolution API</option>
-                      <option value="zapi">Z-API</option>
-                      <option value="uazapi">UAZAPI</option>
+                      <option value="baileys">{friendlyWhatsAppProviderLabel('baileys')}</option>
+                      <option value="waha">{friendlyWhatsAppProviderLabel('waha')}</option>
+                      <option value="meta">{friendlyWhatsAppProviderLabel('meta')}</option>
+                      <option value="evolution">{friendlyWhatsAppProviderLabel('evolution')}</option>
+                      <option value="zapi">{friendlyWhatsAppProviderLabel('zapi')}</option>
+                      <option value="uazapi">{friendlyWhatsAppProviderLabel('uazapi')}</option>
                     </select>
                   </div>
                 </div>
@@ -1167,11 +1163,11 @@ export function WhatsAppInstancesHub({ openNewSignal = 0, availableAgents = [] }
 
                 {selectedCap?.disclaimer && (
                   <div className="wt-log-item" style={{ color: 'var(--tinta-2)' }}>
-                    {selectedCap.disclaimer}
+                    {sanitizeProviderTerms(selectedCap.disclaimer)}
                   </div>
                 )}
 
-                {/* Conditional Fields: Baileys */}
+                {/* Campos condicionais: API não oficial via QR Code direto */}
                 {newProvider === 'baileys' && (
                   <div className="wt-field">
                     <label>Nome da sessão (opcional)</label>
@@ -1181,25 +1177,25 @@ export function WhatsAppInstancesHub({ openNewSignal = 0, availableAgents = [] }
                       value={newSessionName}
                       onChange={(e) => setNewSessionName(e.target.value)}
                     />
-                    <small>Após criar, clique em Conectar para gerar o QR Code nativo.</small>
+                    <small>Após criar, clique em Conectar para gerar o QR Code.</small>
                   </div>
                 )}
 
-                {/* Conditional Fields: WAHA */}
+                {/* Campos condicionais: API não oficial com servidor dedicado */}
                 {newProvider === 'waha' && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                     {(wahaEnvConfigured || wahaServers.length > 0) && (
                       <div className="wt-alert is-success" style={{ padding: '10px 12px' }}>
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 12.5 }}>
                           <CheckCircle2 size={15} />
-                          Servidor WAHA integrado na stack pronto para uso. Ao criar, o QR Code será gerado automaticamente.
+                          Servidor de conexão pronto para uso. Ao criar, o QR Code será gerado automaticamente.
                         </span>
                       </div>
                     )}
 
                     <div className="wt-field">
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <label>Servidor WAHA</label>
+                        <label>Servidor de conexão</label>
                         <button
                           type="button"
                           className="wt-btn-outline-orange"
@@ -1209,14 +1205,14 @@ export function WhatsAppInstancesHub({ openNewSignal = 0, availableAgents = [] }
                             setShowWahaServersModal(true);
                           }}
                         >
-                          + Gerenciar servidores WAHA
+                          + Gerenciar servidores de conexão
                         </button>
                       </div>
                       <select className="wt-input" value={newNodeId} onChange={(e) => setNewNodeId(e.target.value)}>
                         <option value="">
                           {wahaServers.length > 0 || wahaEnvConfigured
-                            ? 'Usar servidor WAHA da stack automaticamente'
-                            : 'Nenhum servidor WAHA cadastrado'}
+                            ? 'Usar o servidor de conexão da plataforma automaticamente'
+                            : 'Nenhum servidor de conexão cadastrado'}
                         </option>
                         {wahaServers.map((s) => (
                           <option key={s.id} value={s.id}>
@@ -1228,7 +1224,7 @@ export function WhatsAppInstancesHub({ openNewSignal = 0, availableAgents = [] }
 
                     <div className="wt-form-grid">
                       <div className="wt-field">
-                        <label>Nome da sessão WAHA (opcional)</label>
+                        <label>Nome da sessão (opcional)</label>
                         <input
                           className="wt-input"
                           placeholder="Ex.: comercial_01"
@@ -1240,7 +1236,7 @@ export function WhatsAppInstancesHub({ openNewSignal = 0, availableAgents = [] }
                         <label>URL dedicada (opcional)</label>
                         <input
                           className="wt-input"
-                          placeholder="http://waha:3000"
+                          placeholder="https://servidor.exemplo.com.br"
                           value={newWahaUrl}
                           onChange={(e) => setNewWahaUrl(e.target.value)}
                         />
@@ -1249,7 +1245,7 @@ export function WhatsAppInstancesHub({ openNewSignal = 0, availableAgents = [] }
 
                     {newWahaUrl.trim() && (
                       <div className="wt-field">
-                        <label>API Key WAHA (protegida no backend)</label>
+                        <label>Chave de API (protegida no servidor)</label>
                         <input
                           className="wt-input"
                           type="password"
@@ -1269,12 +1265,12 @@ export function WhatsAppInstancesHub({ openNewSignal = 0, availableAgents = [] }
                   </div>
                 )}
 
-                {/* Conditional Fields: Meta Cloud API */}
+                {/* Campos condicionais: API do Meta */}
                 {newProvider === 'meta' && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                     <div className="wt-form-grid">
                       <div className="wt-field">
-                        <label>WABA ID</label>
+                        <label>ID da conta WhatsApp Business (WABA)</label>
                         <input
                           className="wt-input"
                           placeholder="ID da Conta WhatsApp Business"
@@ -1283,7 +1279,7 @@ export function WhatsAppInstancesHub({ openNewSignal = 0, availableAgents = [] }
                         />
                       </div>
                       <div className="wt-field">
-                        <label>Phone Number ID *</label>
+                        <label>ID do número de telefone *</label>
                         <input
                           className="wt-input"
                           placeholder="ID do número no Meta"
@@ -1294,7 +1290,7 @@ export function WhatsAppInstancesHub({ openNewSignal = 0, availableAgents = [] }
                       </div>
                     </div>
                     <div className="wt-field">
-                      <label>System User Token (protegido) *</label>
+                      <label>Token de acesso (protegido) *</label>
                       <input
                         className="wt-input"
                         type="password"
@@ -1307,12 +1303,12 @@ export function WhatsAppInstancesHub({ openNewSignal = 0, availableAgents = [] }
                   </div>
                 )}
 
-                {/* Conditional Fields: Evolution / Z-API / UAZAPI */}
+                {/* Campos condicionais: API não oficial com servidor externo */}
                 {['evolution', 'zapi', 'uazapi'].includes(newProvider) && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                     <div className="wt-form-grid">
                       <div className="wt-field">
-                        <label>URL do Servidor *</label>
+                        <label>URL do servidor *</label>
                         <input
                           className="wt-input"
                           placeholder="https://api.seuservidor.com"
@@ -1331,7 +1327,7 @@ export function WhatsAppInstancesHub({ openNewSignal = 0, availableAgents = [] }
                       </div>
                     </div>
                     <div className="wt-field">
-                      <label>API Key / Token (protegido)</label>
+                      <label>Chave de API / token (protegido)</label>
                       <input
                         className="wt-input"
                         type="password"
@@ -1398,7 +1394,7 @@ export function WhatsAppInstancesHub({ openNewSignal = 0, availableAgents = [] }
                   <>
                     <div className="wt-field">
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <label>Servidor WAHA vinculado</label>
+                        <label>Servidor de conexão vinculado</label>
                         <button
                           type="button"
                           className="wt-btn-outline-orange"
@@ -1408,7 +1404,7 @@ export function WhatsAppInstancesHub({ openNewSignal = 0, availableAgents = [] }
                             setShowWahaServersModal(true);
                           }}
                         >
-                          Gerenciar servidores WAHA
+                          Gerenciar servidores de conexão
                         </button>
                       </div>
                       <select className="wt-input" value={cfgNodeId} onChange={(e) => setCfgNodeId(e.target.value)}>
@@ -1422,11 +1418,11 @@ export function WhatsAppInstancesHub({ openNewSignal = 0, availableAgents = [] }
                     </div>
                     <div className="wt-form-grid">
                       <div className="wt-field">
-                        <label>URL WAHA dedicada (opcional)</label>
-                        <input className="wt-input" placeholder="http://waha:3000" value={cfgBaseUrl} onChange={(e) => setCfgBaseUrl(e.target.value)} />
+                        <label>URL dedicada do servidor (opcional)</label>
+                        <input className="wt-input" placeholder="https://servidor.exemplo.com.br" value={cfgBaseUrl} onChange={(e) => setCfgBaseUrl(e.target.value)} />
                       </div>
                       <div className="wt-field">
-                        <label>Nova API Key (deixe vazio para manter)</label>
+                        <label>Nova chave de API (deixe vazio para manter)</label>
                         <input className="wt-input" type="password" placeholder="••••••••" value={cfgApiKey} onChange={(e) => setCfgApiKey(e.target.value)} />
                       </div>
                     </div>
@@ -1436,11 +1432,11 @@ export function WhatsAppInstancesHub({ openNewSignal = 0, availableAgents = [] }
                 {configInst.provider === 'meta' && (
                   <div className="wt-form-grid">
                     <div className="wt-field">
-                      <label>Phone Number ID</label>
+                      <label>ID do número de telefone</label>
                       <input className="wt-input" value={cfgPhoneId} onChange={(e) => setCfgPhoneId(e.target.value)} placeholder="Deixe vazio para manter" />
                     </div>
                     <div className="wt-field">
-                      <label>System User Token</label>
+                      <label>Token de acesso</label>
                       <input className="wt-input" type="password" value={cfgToken} onChange={(e) => setCfgToken(e.target.value)} placeholder="Deixe vazio para manter" />
                     </div>
                   </div>
@@ -1449,11 +1445,11 @@ export function WhatsAppInstancesHub({ openNewSignal = 0, availableAgents = [] }
                 {['evolution', 'zapi', 'uazapi'].includes(configInst.provider) && (
                   <div className="wt-form-grid">
                     <div className="wt-field">
-                      <label>URL do Servidor</label>
+                      <label>URL do servidor</label>
                       <input className="wt-input" value={cfgBaseUrl} onChange={(e) => setCfgBaseUrl(e.target.value)} placeholder="https://..." />
                     </div>
                     <div className="wt-field">
-                      <label>API Key / Token (deixe vazio para manter)</label>
+                      <label>Chave de API / token (deixe vazio para manter)</label>
                       <input className="wt-input" type="password" value={cfgApiKey} onChange={(e) => setCfgApiKey(e.target.value)} placeholder="••••••••" />
                     </div>
                   </div>
@@ -1472,42 +1468,42 @@ export function WhatsAppInstancesHub({ openNewSignal = 0, availableAgents = [] }
         </div>
       )}
 
-      {/* MODAL 3: Cadastro e Teste de Servidores WAHA */}
+      {/* MODAL 3: Cadastro e teste de servidores de conexão */}
       {showWahaServersModal && (
         <div className="wt-modal-backdrop" onClick={() => setShowWahaServersModal(false)}>
           <div className="wt-modal is-wide" onClick={(e) => e.stopPropagation()}>
             <div className="wt-modal-head">
-              <h3>Servidores WAHA</h3>
+              <h3>Servidores de conexão</h3>
               <button type="button" className="wt-btn-icon" onClick={() => setShowWahaServersModal(false)} aria-label="Fechar">
                 <X size={16} />
               </button>
             </div>
             <div className="wt-modal-body">
               <p style={{ fontSize: 13, color: 'var(--tinta-2)' }}>
-                Cadastre um ou mais servidores WAHA para uso complementar. As API Keys são criptografadas com AES-256-GCM no backend e nunca expostas ao navegador.
+                Cadastre um ou mais servidores de conexão para uso complementar. As chaves de API são criptografadas no servidor e nunca expostas ao navegador.
               </p>
 
               {testResult && (
                 <div className={`wt-alert ${testResult.ok ? 'is-success' : 'is-error'}`}>
-                  <span>{testResult.msg}</span>
+                  <span>{sanitizeProviderTerms(testResult.msg)}</span>
                 </div>
               )}
 
               <form onSubmit={handleCreateWahaServer} style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: 14, borderRadius: 12, border: '1px solid var(--linha)', background: 'var(--rebaixo)' }}>
-                <div style={{ fontWeight: 600, fontSize: 13.5 }}>Adicionar novo servidor WAHA</div>
+                <div style={{ fontWeight: 600, fontSize: 13.5 }}>Adicionar novo servidor de conexão</div>
                 <div className="wt-form-grid">
                   <div className="wt-field">
                     <label>Nome do servidor *</label>
-                    <input className="wt-input" placeholder="Ex.: WAHA Produção SP" value={srvName} onChange={(e) => setSrvName(e.target.value)} required />
+                    <input className="wt-input" placeholder="Ex.: Servidor Produção SP" value={srvName} onChange={(e) => setSrvName(e.target.value)} required />
                   </div>
                   <div className="wt-field">
                     <label>URL base *</label>
-                    <input className="wt-input" placeholder="http://waha:3000" value={srvUrl} onChange={(e) => setSrvUrl(e.target.value)} required />
+                    <input className="wt-input" placeholder="https://servidor.exemplo.com.br" value={srvUrl} onChange={(e) => setSrvUrl(e.target.value)} required />
                   </div>
                 </div>
                 <div className="wt-form-grid">
                   <div className="wt-field">
-                    <label>API Key protegida</label>
+                    <label>Chave de API protegida</label>
                     <input className="wt-input" type="password" placeholder="••••••••" value={srvApiKey} onChange={(e) => setSrvApiKey(e.target.value)} />
                   </div>
                   <div className="wt-field">
@@ -1534,7 +1530,7 @@ export function WhatsAppInstancesHub({ openNewSignal = 0, availableAgents = [] }
                 <div style={{ fontWeight: 600, fontSize: 13 }}>Servidores cadastrados ({wahaServers.length})</div>
                 {wahaServers.length === 0 ? (
                   <div className="wt-log-item" style={{ color: 'var(--tinta-2)' }}>
-                    Nenhum servidor WAHA cadastrado ainda.
+                    Nenhum servidor de conexão cadastrado ainda.
                   </div>
                 ) : (
                   wahaServers.map((s) => (
@@ -1543,11 +1539,11 @@ export function WhatsAppInstancesHub({ openNewSignal = 0, availableAgents = [] }
                         <div style={{ fontWeight: 600, fontSize: 13.5, display: 'flex', alignItems: 'center', gap: 8 }}>
                           {s.name}
                           <span className={`wt-status-pill ${s.status === 'online' ? 'is-connected' : 'is-disconnected'}`}>
-                            {s.status === 'online' ? 'Online' : 'Offline'}
+                            {s.status === 'online' ? 'No ar' : 'Fora do ar'}
                           </span>
                         </div>
                         <div style={{ fontSize: 12, color: 'var(--tinta-2)', marginTop: 2 }}>
-                          {s.base_url} · Capacidade: {s.active_sessions}/{s.max_sessions} · {s.hasCredentials ? 'API Key protegida' : 'Sem API Key'}
+                          {s.base_url} · Capacidade: {s.active_sessions}/{s.max_sessions} · {s.hasCredentials ? 'Chave de API protegida' : 'Sem chave de API'}
                         </div>
                       </div>
                       <div style={{ display: 'flex', gap: 6 }}>
@@ -1583,7 +1579,7 @@ export function WhatsAppInstancesHub({ openNewSignal = 0, availableAgents = [] }
           <div className="wt-modal" style={{ maxWidth: 420, textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
             <div className="wt-modal-head">
               <h3>
-                {qrModal.name} · {PROVIDER_LABELS[qrModal.provider] || qrModal.provider}
+                {qrModal.name} · {providerKindLabel(qrModal.provider)}
               </h3>
               <button type="button" className="wt-btn-icon" onClick={() => setQrModal(null)} aria-label="Fechar">
                 <X size={16} />
@@ -1624,7 +1620,7 @@ export function WhatsAppInstancesHub({ openNewSignal = 0, availableAgents = [] }
                   <span>Aguardando geração do QR Code...</span>
                 </div>
               )}
-              {qrModal.lastError && <div style={{ fontSize: 12, color: 'var(--erro)' }}>{qrModal.lastError}</div>}
+              {qrModal.lastError && <div style={{ fontSize: 12, color: 'var(--erro)' }}>{sanitizeProviderTerms(qrModal.lastError)}</div>}
             </div>
             <div className="wt-modal-foot">
               <button type="button" className="wt-btn-secondary" onClick={() => setQrModal(null)}>
@@ -1640,14 +1636,14 @@ export function WhatsAppInstancesHub({ openNewSignal = 0, availableAgents = [] }
         <div className="wt-modal-backdrop" onClick={() => setLogsModal(null)}>
           <div className="wt-modal" onClick={(e) => e.stopPropagation()}>
             <div className="wt-modal-head">
-              <h3>Logs — {logsModal.instance.name}</h3>
+              <h3>Histórico de conexão — {logsModal.instance.name}</h3>
               <button type="button" className="wt-btn-icon" onClick={() => setLogsModal(null)} aria-label="Fechar">
                 <X size={16} />
               </button>
             </div>
             <div className="wt-modal-body">
               {logsModal.loading ? (
-                <div style={{ textAlign: 'center', padding: 24, color: 'var(--tinta-2)' }}>Carregando logs...</div>
+                <div style={{ textAlign: 'center', padding: 24, color: 'var(--tinta-2)' }}>Carregando histórico...</div>
               ) : logsModal.logs.length === 0 ? (
                 <div style={{ textAlign: 'center', padding: 24, color: 'var(--tinta-2)' }}>Nenhum evento registrado para esta instância.</div>
               ) : (
@@ -1660,7 +1656,7 @@ export function WhatsAppInstancesHub({ openNewSignal = 0, availableAgents = [] }
                       </div>
                       <div style={{ color: 'var(--tinta-2)', marginTop: 2 }}>
                         Status: {STATUS_LABELS_PT[l.status] || l.status}
-                        {l.detail ? ` — ${l.detail}` : ''}
+                        {l.detail ? ` — ${sanitizeProviderTerms(l.detail)}` : ''}
                       </div>
                     </div>
                   ))}

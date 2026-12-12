@@ -153,7 +153,7 @@ export function buildExecutiveReportHtml(spec: ExecutiveReportSpec): string {
     <div class="cover-meta">
       <div><span>PERÍODO DE REFERÊNCIA</span><strong>${escapeHtml(spec.periodLabel)}</strong></div>
       <div><span>EMITIDO EM</span><strong>${dateStr} às ${timeStr}</strong></div>
-      <div><span>ORIGEM DOS DADOS</span><strong>Banco local (Wootech CRM)</strong></div>
+      <div><span>ORIGEM DOS DADOS</span><strong>Banco local (WooTech Prospect)</strong></div>
       <div><span>SEÇÕES</span><strong>${spec.sections.length} cadernos analíticos</strong></div>
     </div>
     <div class="page-footer">
@@ -285,7 +285,7 @@ export function buildExecutiveReportHtml(spec: ExecutiveReportSpec): string {
 </html>`;
 }
 
-export function openDailyCloseExecutiveReport(data: BootstrapData, workspaceName = 'Wootech CRM') {
+export function openDailyCloseExecutiveReport(data: BootstrapData, workspaceName = 'WooTech Prospect') {
   const dc = data.dailyClose;
   const marginPct = dc.totalSales > 0 ? Math.round((dc.netProfit / dc.totalSales) * 100) : 0;
   const html = buildExecutiveReportHtml({
@@ -331,7 +331,7 @@ export function openDailyCloseExecutiveReport(data: BootstrapData, workspaceName
   openHtmlPrintWindow(html);
 }
 
-export function openDashboardExecutiveReport(data: BootstrapData, workspaceName = 'Wootech CRM') {
+export function openDashboardExecutiveReport(data: BootstrapData, workspaceName = 'WooTech Prospect') {
   const totalPipeline = data.contacts.reduce((s, c) => s + Number(c.deal_value || 0), 0);
   const stageCounts: Record<string, number> = {};
   for (const c of data.contacts) stageCounts[c.stage] = (stageCounts[c.stage] || 0) + 1;
@@ -340,7 +340,7 @@ export function openDashboardExecutiveReport(data: BootstrapData, workspaceName 
   const html = buildExecutiveReportHtml({
     workspaceName,
     reportTitle: 'Relatório Executivo — Operação CRM',
-    subtitle: 'Panorama consolidado de funil comercial, propostas, pedidos operacionais e faturamento do Wootech CRM.',
+    subtitle: 'Panorama consolidado de funil comercial, propostas, pedidos operacionais e faturamento do WooTech Prospect.',
     periodLabel: `Posição em ${new Date().toLocaleDateString('pt-BR')}`,
     sections: [
       {
@@ -378,7 +378,7 @@ export function openDashboardExecutiveReport(data: BootstrapData, workspaceName 
   openHtmlPrintWindow(html);
 }
 
-export function openProposalsExecutiveReport(data: BootstrapData, workspaceName = 'Wootech CRM') {
+export function openProposalsExecutiveReport(data: BootstrapData, workspaceName = 'WooTech Prospect') {
   const openAmt = data.proposals.filter((p) => ['draft', 'sent'].includes(p.status)).reduce((s, p) => s + Number(p.amount || 0), 0);
   const accAmt = data.proposals.filter((p) => p.status === 'accepted').reduce((s, p) => s + Number(p.amount || 0), 0);
   const html = buildExecutiveReportHtml({

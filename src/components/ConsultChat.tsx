@@ -1577,10 +1577,10 @@ export function ConsultChat({
         <div className="zf-scroll" ref={scrollerRef}>
           {empty ? (
             <div className="zf-hero">
-              <ZapFlowLogo size={56} hero title="Wootech CRM Consulta" />
+              <ZapFlowLogo size={56} hero title="WooTech Prospect — Consulta" />
               <p className="zf-hello">{greetingLine()}</p>
               <h2>
-                Como o Wootech CRM pode <em>consultar</em> agora?
+                Como o WooTech Prospect pode <em>consultar</em> agora?
               </h2>
               <p className="zf-hero-sub">
                 Pergunta aberta — a Consulta interpreta, cruza CRM, financeiro, catálogo e APIs públicas e responde com evidência.

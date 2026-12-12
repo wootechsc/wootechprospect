@@ -118,7 +118,6 @@ const NicheCrmHub = lazyNamed(() => import('./components/NicheCrmHub'), 'NicheCr
 const ConsultChat = lazyNamed(() => import('./components/ConsultChat'), 'ConsultChat');
 const ProposalsModule = lazyNamed(() => import('./components/ProposalsModule'), 'ProposalsModule');
 const OperationsRoom = lazyNamed(() => import('./components/OperationsRoom'), 'OperationsRoom');
-const PedagioModule = lazyNamed(() => import('./components/PedagioModule'), 'PedagioModule');
 const ConnectionsHub = lazyNamed(() => import('./components/ConnectionsHub'), 'ConnectionsHub');
 const MegaAdminApp = lazyNamed(() => import('./components/saas/MegaAdminApp'), 'MegaAdminApp');
 const ResellerApp = lazyNamed(() => import('./components/saas/ResellerApp'), 'ResellerApp');
@@ -133,7 +132,7 @@ import {
   WeekPillBars,
 } from './components/BentoWidgets';
 
-type NavTab = 'dashboard' | 'inbox' | 'kanban' | 'proposals' | 'customers' | 'tracking' | 'cash' | 'workflow' | 'agents' | 'operations' | 'catalog' | 'meetings' | 'connections' | 'pedagio' | 'saas';
+type NavTab = 'dashboard' | 'inbox' | 'kanban' | 'proposals' | 'customers' | 'tracking' | 'cash' | 'workflow' | 'agents' | 'operations' | 'catalog' | 'meetings' | 'connections' | 'saas';
 type AgentsSubTab = 'consulta' | 'mapa' | 'biblioteca' | 'conectadas' | 'agentes' | 'modelos' | 'skills';
 type ConnSubTab = 'wa' | 'voice' | 'ai' | 'mcp';
 type CashSubTab = 'visao' | 'pix' | 'custos' | 'estoque' | 'previa';
@@ -152,7 +151,6 @@ const NAV_TABS: NavTab[] = [
   'catalog',
   'meetings',
   'connections',
-  'pedagio',
   'saas',
 ];
 const AGENTS_SUBS: AgentsSubTab[] = ['consulta', 'mapa', 'biblioteca', 'conectadas', 'agentes', 'modelos', 'skills'];
@@ -214,7 +212,6 @@ const SCREEN_META: Record<NavTab, { overline: string; title: string; subtitle: s
   catalog: { overline: 'Gestão', title: 'Catálogo', subtitle: '' },
   meetings: { overline: 'Comercial', title: 'Agenda', subtitle: '' },
   connections: { overline: 'Administração', title: 'Configurações', subtitle: '' },
-  pedagio: { overline: 'Administração', title: 'Pedágio', subtitle: '' },
   saas: { overline: 'Administração', title: 'Instâncias WhatsApp', subtitle: 'Gerencie suas conexões em um único lugar.' },
 };
 
@@ -308,7 +305,7 @@ export default function App() {
   const [vsUrl, setVsUrl] = useState('http://127.0.0.1:3900');
 
   const [pixKey, setPixKey] = useState('');
-  const [pixMerchant, setPixMerchant] = useState('ZAPFLOW');
+  const [pixMerchant, setPixMerchant] = useState('WOOTECH PROSPECT');
   const [pixCity, setPixCity] = useState('SAO PAULO');
 
   // Bloco 2: Funil Operacional, Estoque, Fornecedores & Caixa
@@ -461,7 +458,7 @@ export default function App() {
   const startMicRecording = async () => {
     if (!selectedContactId) return;
     if (!navigator.mediaDevices?.getUserMedia) {
-      showToast('O microfone só funciona com HTTPS. Acesse o ZapFlow por um domínio com HTTPS (ou pelo próprio computador em 127.0.0.1).');
+      showToast('O microfone só funciona com HTTPS. Acesse o WooTech Prospect por um domínio com HTTPS (ou pelo próprio computador em 127.0.0.1).');
       return;
     }
     try {
@@ -707,11 +704,11 @@ export default function App() {
         method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ skills }),
       });
       if (!response.headers.get('content-type')?.includes('application/json')) {
-        throw new Error(`O servidor respondeu fora do formato da API (HTTP ${response.status}). Reinicie o servidor do ZapFlow com npm start e atualize a página.`);
+        throw new Error(`O servidor respondeu fora do formato da API (HTTP ${response.status}). Reinicie o servidor do WooTech Prospect e atualize a página.`);
       }
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || `Erro HTTP ${response.status}`);
-      if (!result.ok || !Array.isArray(result.skills)) throw new Error('O servidor não confirmou as skills salvas. Reinicie o servidor do ZapFlow e tente novamente.');
+      if (!result.ok || !Array.isArray(result.skills)) throw new Error('O servidor não confirmou as habilidades salvas. Reinicie o servidor do WooTech Prospect e tente novamente.');
       setData(previous => previous ? { ...previous, agents: previous.agents.map(item => item.id === agentId ? { ...item, skills: result.skills } : item) } : previous);
       showToast(`Skill ${enabled ? 'vinculada a' : 'removida de'} ${agent.name}`);
     } catch (error) {
@@ -756,7 +753,7 @@ export default function App() {
     }
     if (json.pixConfig) {
       setPixKey(json.pixConfig.key || '');
-      setPixMerchant(json.pixConfig.merchantName || 'ZAPFLOW');
+      setPixMerchant(json.pixConfig.merchantName || 'WOOTECH PROSPECT');
       setPixCity(json.pixConfig.city || 'SAO PAULO');
     }
     if (!selectedContactId && json.contacts.length > 0) {
@@ -1192,7 +1189,7 @@ export default function App() {
   const mcpSnippet = JSON.stringify(
     {
       mcpServers: {
-        'zapflow-crm': {
+        'wootech-prospect': {
           url: data.mcp.endpoint,
           headers: { Authorization: `Bearer ${data.mcp.token}` },
         },
@@ -1225,8 +1222,8 @@ export default function App() {
               <WootechLogo
                 variant={sidebarMini ? 'icon' : 'stacked'}
                 size={sidebarMini ? 34 : 34}
-                subtitle="CRM EMPRESARIAL"
-                title={sidebarMini ? 'Expandir menu' : 'Wootech CRM'}
+                subtitle="PROSPECT"
+                title={sidebarMini ? 'Expandir menu' : 'WooTech Prospect'}
                 onClick={() => (sidebarMini ? setSidebarMini(false) : setTab('dashboard'))}
               />
             </div>
@@ -1434,24 +1431,12 @@ export default function App() {
             <button
               className={`nav-item ${tab === 'saas' ? 'active' : ''}`}
               type="button"
-              title="Instâncias WhatsApp (Baileys, WAHA, Meta e Evolution)"
+              title="Instâncias WhatsApp"
               onClick={() => setTab('saas')}
             >
               <span className="nav-item-left">
                 <MessageSquare size={16} />
                 {!sidebarMini && 'Instâncias WhatsApp'}
-              </span>
-            </button>
-
-            <button
-              className={`nav-item ${tab === 'pedagio' ? 'active' : ''}`}
-              type="button"
-              title="Pedágio"
-              onClick={() => setTab('pedagio')}
-            >
-              <span className="nav-item-left">
-                <Activity size={16} />
-                {!sidebarMini && 'Pedágio'}
               </span>
             </button>
 
@@ -1544,7 +1529,7 @@ export default function App() {
       </div>
 
       <main className={`main-area ${consultaStage ? 'consulta-stage-main' : ''}`}>
-        {/* Cabeçalho compartilhado Wootech CRM com breadcrumb, empresa ativa e ação contextual */}
+        {/* Cabeçalho compartilhado WooTech Prospect com breadcrumb, empresa ativa e ação contextual */}
         <header className="moldura">
           <div className="topbar-left" style={{ gap: 10 }}>
             {tab !== 'saas' && (
@@ -1695,9 +1680,22 @@ export default function App() {
 
           return (
             <div className="miolo" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+              <div>
+                <h2 style={{ fontSize: 28, fontWeight: 800, letterSpacing: '-0.025em', lineHeight: 1.15, color: 'var(--tinta-1)' }}>
+                  {(() => {
+                    const h = new Date().getHours();
+                    const saudacao = h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite';
+                    const nome = (data.systemConfig?.operatorName || authUser.name || '').trim().split(/\s+/)[0];
+                    return nome ? `${saudacao}, ${nome}!` : `${saudacao}!`;
+                  })()}
+                </h2>
+                <p style={{ fontSize: 13.5, color: 'var(--tinta-2)', marginTop: 3 }}>
+                  Aqui está o desempenho da sua operação.
+                </p>
+              </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
                 <span style={{ fontSize: 12.5, color: 'var(--tinta-3)' }}>
-                  Indicadores consolidados com o Financeiro 3.0 · janela de {dashDays} dias
+                  Indicadores consolidados com o Financeiro · janela de {dashDays} dias
                 </span>
                 <div className="trk-period" role="group" aria-label="Período do Dashboard">
                   {[7, 30, 90].map((d) => (
@@ -1714,7 +1712,7 @@ export default function App() {
                     <div>
                       <div className="bento-title">Saldo disponível</div>
                       <div className="bento-sub">
-                        Resultado ({dashDays}d): {fmtBrl(operatingResultBrl)} · {marginPct !== null ? `Margem ${marginPct}%` : 'Sem base de margem'}
+                        Resultado ({dashDays}d): {fmtBrl(operatingResultBrl)} · {marginPct !== null ? `Margem ${String(marginPct).replace('.', ',')}%` : 'Sem base de margem'}
                       </div>
                     </div>
                     <button className="bento-arrow" type="button" onClick={() => setTab('cash')} aria-label="Abrir Financeiro">
@@ -1776,7 +1774,7 @@ export default function App() {
                   <div className="bento-meta-row">
                     <div>
                       <span className="bento-meta-k">Conversão</span>
-                      <span className="bento-meta-v mono">{comm?.conversionRatePct !== null && comm?.conversionRatePct !== undefined ? `${comm.conversionRatePct}%` : '—'}</span>
+                      <span className="bento-meta-v mono">{comm?.conversionRatePct !== null && comm?.conversionRatePct !== undefined ? `${String(comm.conversionRatePct).replace('.', ',')}%` : '—'}</span>
                     </div>
                     <div>
                       <span className="bento-meta-k">Pedidos ativos</span>
@@ -1796,6 +1794,11 @@ export default function App() {
                     </button>
                   </div>
 
+                  {data.contacts.length === 0 && (
+                    <div style={{ padding: '22px 16px', textAlign: 'center', color: 'var(--tinta-2)', fontSize: 13.5, border: '1px dashed var(--linha-forte)', borderRadius: 16 }}>
+                      Nenhum contato ainda. Cadastre o primeiro contato em Conversas para acompanhar o atendimento por aqui.
+                    </div>
+                  )}
                   {data.contacts.slice(0, 8).map((c, idx) => (
                     <button
                       key={c.id}
@@ -1896,7 +1899,7 @@ export default function App() {
                       />
                     </div>
                     <div className="bento-meta-row">
-                      <div><span className="bento-meta-k">WhatsApp</span><span className="bento-meta-v">{sys?.whatsappConnected ? 'Online' : 'Offline'}</span></div>
+                      <div><span className="bento-meta-k">WhatsApp</span><span className="bento-meta-v">{sys?.whatsappConnected ? 'Conectado' : 'Desconectado'}</span></div>
                       <div><span className="bento-meta-k">IA</span><span className="bento-meta-v">{sys?.aiConfigured ? 'Ativa' : 'Sem chave'}</span></div>
                       <div><span className="bento-meta-k">Voz</span><span className="bento-meta-v">{sys?.voiceReady ? 'Pronta' : 'Indisponível'}</span></div>
                       <div><span className="bento-meta-k">Calendar</span><span className="bento-meta-v">{sys?.googleCalendarConnected ? 'Google' : 'Local'}</span></div>
@@ -3572,7 +3575,6 @@ export default function App() {
           />
         )}
 
-        {tab === 'pedagio' && <PedagioModule />}
         {tab === 'saas' && (
           <div className="saas-root">
             <WhatsAppInstancesHub

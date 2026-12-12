@@ -99,7 +99,7 @@ export function ThemeSettingsTab({ onToast }: Props) {
     previewing.current = false;
     resetZapFlowTheme();
     setSaved({});
-    onToast('Tema padrão do Wootech CRM restaurado');
+    onToast('Tema padrão do WooTech Prospect restaurado');
   };
 
   return (
@@ -158,7 +158,7 @@ export function ThemeSettingsTab({ onToast }: Props) {
         <div className="theme-section-head">
           <div>
             <h3>Paletas prontas</h3>
-            <p>Passe o mouse para pré-visualizar no Wootech CRM inteiro; clique para salvar.</p>
+            <p>Passe o mouse para pré-visualizar no WooTech Prospect inteiro; clique para salvar.</p>
           </div>
           <label className="proposal-search theme-search-box">
             <Search size={15} />

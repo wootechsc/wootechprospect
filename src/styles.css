@@ -1,7 +1,7 @@
-/* Wootech CRM — Centralized Design System (Light & Dark) */
+/* WooTech Prospect — Centralized Design System (Light & Dark) */
 
 :root {
-  /* Wootech CRM Brand Tokens */
+  /* WooTech Prospect Brand Tokens */
   --wt-primary: #ff7900;
   --wt-primary-hover: #e66d00;
   --wt-primary-light: #fff2e5;
@@ -9,19 +9,19 @@
   --wt-gradient: linear-gradient(135deg, #ff8a1f 0%, #ff7900 55%, #ea580c 100%);
 
   /* Superfícies (Light Mode — crisp white & soft gray) */
-  --fundo: #f7f8fa;
+  --fundo: #fafafa;
   --sidebar-bg: #ffffff;
   --superficie: #ffffff;
   --rebaixo: #f2f4f7;
   --hover: #f5f6f8;
 
   /* Tintas de alto contraste */
-  --tinta-1: #171717;
-  --tinta-2: #667085;
+  --tinta-1: #171412;
+  --tinta-2: #6b7280;
   --tinta-3: #98a2b3;
 
   /* Bordas */
-  --linha: #e5e7eb;
+  --linha: #e7e5e4;
   --linha-forte: #d0d5dd;
 
   /* Ação primária: Laranja Wootech */
@@ -86,25 +86,25 @@
   --sombra-flutuante: 0 16px 40px -10px rgba(16, 24, 40, 0.22);
 }
 
-/* Dark Mode — Wootech CRM Grafite Carbono + Laranja (#FF7900) */
+/* Dark Mode — WooTech Prospect Grafite Carbono + Laranja (#FF7900) */
 [data-theme='dark'] {
   --wt-primary: #ff7900;
   --wt-primary-hover: #ff8c1f;
   --wt-primary-light: rgba(255, 121, 0, 0.14);
   --wt-primary-glow: rgba(255, 121, 0, 0.32);
 
-  --fundo: #0b0c10;
-  --sidebar-bg: #0f1116;
-  --superficie: #14171e;
-  --rebaixo: #1a1e27;
-  --hover: #1f2430;
+  --fundo: #0a0a0a;
+  --sidebar-bg: #0a0a0a;
+  --superficie: #161616;
+  --rebaixo: #1c1c1c;
+  --hover: #222222;
 
-  --tinta-1: #f8fafc;
-  --tinta-2: #9ca3af;
-  --tinta-3: #6b7280;
+  --tinta-1: #fafafa;
+  --tinta-2: #a3a3a3;
+  --tinta-3: #737373;
 
-  --linha: #232734;
-  --linha-forte: #32384a;
+  --linha: #262626;
+  --linha-forte: #333333;
 
   --acao: #ff7900;
   --acao-hover: #ff8c1f;
@@ -207,7 +207,7 @@ html.sem-transicao *::after {
   transition: none !important;
 }
 
-/* ================= SHELL & SIDEBAR WOOTECH CRM (240px Expandida + Mini Rail) ================= */
+/* ================= SHELL & SIDEBAR WOOTECH PROSPECT (240px Expandida + Mini Rail) ================= */
 .app-shell {
   display: grid;
   grid-template-columns: 244px 1fr;
@@ -964,7 +964,7 @@ html.sem-transicao *::after {
   margin-top: 4px;
   border-radius: 18px;
   padding: 14px 18px;
-  background: linear-gradient(135deg, #2563eb 0%, #4f46e5 100%);
+  background: linear-gradient(135deg, #ff8a1f 0%, #ea580c 100%);
   color: #ffffff;
   display: flex;
   align-items: center;
@@ -1280,9 +1280,9 @@ html.sem-transicao *::after {
 }
 
 .bento-card.bento-lime-accent {
-  background: linear-gradient(145deg, #e5ff66 0%, #c8f33b 100%);
+  background: linear-gradient(145deg, #ffb347 0%, #ff7900 100%);
   border-color: rgba(17, 19, 24, 0.08);
-  color: #111215;
+  color: #1a1005;
 }
 
 .bento-card.bento-lime-accent .bento-sub,
@@ -1328,8 +1328,8 @@ html.sem-transicao *::after {
 
 .bento-arrow:hover {
   transform: translate(1px, -1px);
-  background: #2563eb;
-  border-color: #2563eb;
+  background: #ff7900;
+  border-color: #ff7900;
   color: #ffffff;
 }
 
@@ -1342,7 +1342,7 @@ html.sem-transicao *::after {
 .bento-card.bento-lime-accent .bento-arrow {
   background: #111215;
   border-color: #111215;
-  color: #d8f852;
+  color: #ffb347;
 }
 
 .bento-main-row {
@@ -17417,208 +17417,6 @@ html[data-theme='dark'] .ops-rule-chip.is-warn {
   padding-top: 4px;
 }
 
-/* ========== Módulo Pedágio (copiado do pega-oferta) ========== */
-.pedagio-stage {
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
-  border-radius: 22px;
-  border: 1px solid var(--linha);
-  background: var(--superficie);
-  min-height: calc(100vh - 130px);
-  display: grid;
-  place-items: center;
-}
-.pedagio-dots {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background-image: radial-gradient(var(--linha-forte) 1px, transparent 1.2px);
-  background-size: 14px 14px;
-  -webkit-mask-image: radial-gradient(70% 60% at 50% 30%, #000, transparent);
-  mask-image: radial-gradient(70% 60% at 50% 30%, #000, transparent);
-  opacity: 0.7;
-}
-.pedagio-inner {
-  width: 100%;
-  max-width: 640px;
-  padding: 36px 20px 44px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-.pedagio-hero-art {
-  position: relative;
-  margin-bottom: 22px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 16px;
-}
-.pedagio-avatar-wrap {
-  width: 68px;
-  height: 68px;
-  border-radius: 18px;
-  background: var(--rebaixo);
-  border: 1px solid var(--linha);
-  display: grid;
-  place-items: center;
-}
-.pedagio-gate-wrap {
-  position: relative;
-}
-.pedagio-gate-svg {
-  color: var(--tinta-1);
-  display: block;
-}
-.pedagio-free-badge {
-  position: absolute;
-  top: -8px;
-  right: 8px;
-  transform: rotate(8deg);
-  border-radius: 999px;
-  background: #ef4444;
-  color: #ffffff;
-  padding: 4px 12px;
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  box-shadow: 0 6px 14px rgba(239, 68, 68, 0.25);
-}
-.pedagio-card {
-  width: 100%;
-  border-radius: 20px;
-  border: 1px solid var(--linha);
-  background: var(--superficie);
-  padding: 32px;
-  text-align: center;
-}
-.pedagio-kicker {
-  display: inline-flex;
-  padding: 4px 11px;
-  border-radius: 999px;
-  border: 1px solid var(--linha);
-  background: var(--rebaixo);
-  color: var(--tinta-2);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  margin-bottom: 12px;
-}
-.pedagio-title {
-  margin: 0 auto;
-  max-width: 18ch;
-  font-size: clamp(28px, 3.6vw, 40px);
-  font-weight: 800;
-  line-height: 1.05;
-  letter-spacing: -0.03em;
-  color: var(--tinta-1);
-}
-.pedagio-sub {
-  margin: 12px auto 0;
-  max-width: 46ch;
-  font-size: 14px;
-  line-height: 1.6;
-  color: var(--tinta-2);
-}
-.pedagio-checklist-head {
-  margin: 26px 0 10px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 11px;
-}
-.pedagio-checklist-head span {
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--tinta-3);
-}
-.pedagio-checklist-head strong {
-  color: var(--tinta-1);
-  font-variant-numeric: tabular-nums;
-}
-.pedagio-list {
-  text-align: left;
-  border-radius: 16px;
-  border: 1px solid var(--linha);
-  background: var(--fundo);
-  overflow: hidden;
-}
-.pedagio-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  padding: 14px 16px;
-  border-bottom: 1px solid var(--linha);
-}
-.pedagio-row:last-child {
-  border-bottom: 0;
-}
-.pedagio-row-left {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  min-width: 0;
-}
-.pedagio-tag {
-  margin-top: 2px;
-  width: 32px;
-  height: 32px;
-  border-radius: 10px;
-  border: 1px solid var(--linha);
-  background: var(--rebaixo);
-  color: var(--tinta-2);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 11px;
-  font-weight: 700;
-  display: grid;
-  place-items: center;
-  flex: 0 0 auto;
-}
-.pedagio-tag.is-paid {
-  border-color: rgba(34, 197, 94, 0.35);
-  background: rgba(34, 197, 94, 0.14);
-  color: #16a34a;
-}
-html[data-theme='dark'] .pedagio-tag.is-paid {
-  color: #86efac;
-}
-.pedagio-row-copy {
-  min-width: 0;
-}
-.pedagio-row-copy strong {
-  display: block;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--tinta-1);
-}
-.pedagio-row-copy p {
-  margin: 2px 0 0;
-  font-size: 12.5px;
-  line-height: 1.45;
-  color: var(--tinta-2);
-}
-.pedagio-btn {
-  flex: 0 0 auto;
-  text-decoration: none;
-  height: 36px;
-  padding: 0 14px;
-  font-size: 12px;
-}
-.pedagio-btn-paid {
-  background: var(--rebaixo);
-  border-color: var(--linha);
-  color: var(--tinta-2);
-}
-@media (max-width: 600px) {
-  .pedagio-card { padding: 22px 16px; }
-  .pedagio-row { flex-direction: column; align-items: stretch; }
-}
-
 /* ========== AuthGate (Login & Setup Inicial com Ficha da Empresa) ========== */
 .auth-gate {
   position: relative;
@@ -18087,74 +17885,7 @@ html[data-theme='dark'] .auth-error {
 }
 .ar-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--linha); }
 
-/* ---------- Pedágio: cancela pulando + dedicatória ---------- */
-.pedagio-gate-wrap .pedagio-gate-svg { animation: pedagio-hop 2.8s cubic-bezier(0.34, 1.56, 0.64, 1) infinite; }
-.pedagio-arm {
-  transform-box: view-box;
-  transform-origin: 50px 64px;
-  animation: pedagio-cancela 2.8s cubic-bezier(0.34, 1.56, 0.64, 1) infinite;
-}
-.pedagio-gate-wrap.is-open .pedagio-arm { animation: none; transform: rotate(-72deg); transition: transform 600ms cubic-bezier(0.34, 1.56, 0.64, 1); }
-.pedagio-gate-wrap.is-open .pedagio-gate-svg { animation: none; }
-.pedagio-gate-wrap.is-open .pedagio-free-badge { background: #16a34a; box-shadow: 0 6px 14px rgba(22, 163, 74, 0.3); }
-.pedagio-free-badge { animation: pedagio-badge 2.8s ease-in-out infinite; }
-@keyframes pedagio-cancela {
-  0%, 18% { transform: rotate(0deg); }
-  30% { transform: rotate(-58deg); }
-  40% { transform: rotate(-46deg); }
-  52% { transform: rotate(-58deg); }
-  70% { transform: rotate(0deg); }
-  76% { transform: rotate(-6deg); }
-  82%, 100% { transform: rotate(0deg); }
-}
-@keyframes pedagio-hop {
-  0%, 18% { transform: translateY(0); }
-  26% { transform: translateY(-10px); }
-  34% { transform: translateY(0); }
-  40% { transform: translateY(-4px); }
-  46%, 100% { transform: translateY(0); }
-}
-@keyframes pedagio-badge {
-  0%, 20%, 100% { transform: rotate(8deg) scale(1); }
-  30% { transform: rotate(-4deg) scale(1.12); }
-  40% { transform: rotate(10deg) scale(1); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .pedagio-arm, .pedagio-gate-wrap .pedagio-gate-svg, .pedagio-free-badge { animation: none; }
-}
-.pedagio-dedica {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  margin: 4px 0 18px;
-  padding: 12px 14px;
-  border-radius: 14px;
-  border: 1px solid rgba(239, 68, 68, 0.28);
-  background: linear-gradient(135deg, rgba(239, 68, 68, 0.08), rgba(37, 211, 102, 0.08));
-  color: var(--tinta-1);
-  text-decoration: none;
-  text-align: left;
-  transition: transform 160ms ease, border-color 160ms ease;
-}
-.pedagio-dedica:hover { transform: translateY(-1px); border-color: rgba(239, 68, 68, 0.5); }
-.pedagio-dedica > span:last-child { display: flex; flex-direction: column; gap: 3px; }
-.pedagio-dedica strong { font-size: 14px; }
-.pedagio-dedica small { font-size: 12.5px; color: var(--tinta-2); line-height: 1.45; }
-.pedagio-dedica-icon {
-  flex-shrink: 0;
-  width: 32px;
-  height: 32px;
-  border-radius: 10px;
-  display: grid;
-  place-items: center;
-  background: #ef4444;
-  color: #fff;
-  animation: pedagio-heart 1.6s ease-in-out infinite;
-}
-@keyframes pedagio-heart { 0%, 100% { transform: scale(1); } 15% { transform: scale(1.14); } 30% { transform: scale(1); } 45% { transform: scale(1.08); } }
-@media (prefers-reduced-motion: reduce) { .pedagio-dedica-icon { animation: none; } }
-
-/* ---------- Instalação dentro do onboarding + aviso Baileys ---------- */
+/* ---------- Instalação dentro do onboarding + aviso da API não oficial ---------- */
 .onb-overlay.is-setup { position: fixed; z-index: 90; }
 .onb-overlay.is-setup .onb-rail-step { cursor: default; }
 .onb-sec-pill { margin-top: auto; align-self: flex-start; white-space: normal; line-height: 1.4; }
@@ -18180,21 +17911,6 @@ html[data-theme='dark'] .auth-error {
   .onb-overlay.is-setup .onb-rail-steps { display: none; }
 }
 
-/* Cancela pulando no ícone do Pedágio (sidebar) */
-.sb-cancela { overflow: visible; animation: sb-hop 2.8s cubic-bezier(0.34, 1.56, 0.64, 1) infinite; }
-@keyframes sb-hop {
-  0%, 18% { transform: translateY(0); }
-  26% { transform: translateY(-2.5px); }
-  34% { transform: translateY(0); }
-  40% { transform: translateY(-1px); }
-  46%, 100% { transform: translateY(0); }
-}
-.sb-cancela-arm {
-  transform-box: view-box;
-  transform-origin: 4.5px 11px;
-  animation: pedagio-cancela 2.8s cubic-bezier(0.34, 1.56, 0.64, 1) infinite;
-}
-@media (prefers-reduced-motion: reduce) { .sb-cancela, .sb-cancela-arm { animation: none; } }
 .onb-preview-note {
   max-width: 620px;
   margin-bottom: 14px;
@@ -18209,8 +17925,7 @@ html[data-theme='dark'] .auth-error {
 .onb-preview-note a { color: inherit; font-weight: 700; text-decoration: underline; }
 .auth-terms { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; line-height: 1.5; color: var(--tinta-2); cursor: pointer; }
 .auth-terms input { margin-top: 3px; width: 16px; height: 16px; accent-color: var(--wa-verde); flex-shrink: 0; }
-.auth-terms a, .pedagio-terms a { color: var(--tinta-1); font-weight: 700; text-decoration: underline; }
-.pedagio-terms { margin: 18px 0 0; text-align: center; font-size: 12.5px; color: var(--tinta-3); }
+.auth-terms a { color: var(--tinta-1); font-weight: 700; text-decoration: underline; }
 
 /* Enquanto o JS de uma tela é baixado pela primeira vez */
 .tela-carregando { padding: 48px 0; text-align: center; color: var(--tinta-2); }
@@ -18221,7 +17936,7 @@ html[data-theme='dark'] .auth-error {
 }
 
 @media (max-width: 768px) {
-  /* Atalhos de Consulta, Agentes, Operação, Configurações e Pedágio: viram uma faixa rolável, como o menu */
+  /* Atalhos de Consulta, Agentes, Operação e Configurações: viram uma faixa rolável, como o menu */
   .sb-rail {
     display: flex !important;
     flex-direction: row;
@@ -18283,7 +17998,7 @@ html[data-theme='dark'] .auth-error {
 }
 
 
-/* Wootech CRM — Split Login Responsive & Subtle Orange Canvas Accent */
+/* WooTech Prospect — Split Login Responsive & Subtle Orange Canvas Accent */
 @media (max-width: 900px) {
   .wt-login-split {
     grid-template-columns: 1fr !important;

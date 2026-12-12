@@ -97,7 +97,7 @@ export function textToProposalBodyHtml(text: string): string {
     .join('');
 }
 
-export function defaultHeaderHtml(systemName = 'Wootech CRM'): string {
+export function defaultHeaderHtml(systemName = 'WooTech Prospect'): string {
   return `<div style="display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #0f172a;padding-bottom:8px;">
     <div>
       <div style="font-size:13pt;font-weight:700;letter-spacing:-0.02em;color:#0f172a;">${escapeHtml(systemName)}</div>
@@ -110,7 +110,7 @@ export function defaultHeaderHtml(systemName = 'Wootech CRM'): string {
   </div>`;
 }
 
-export function defaultFooterHtml(systemName = 'Wootech CRM'): string {
+export function defaultFooterHtml(systemName = 'WooTech Prospect'): string {
   return `<div style="display:flex;justify-content:space-between;align-items:center;border-top:1px solid #cbd5e1;padding-top:6px;font-size:8pt;color:#64748b;">
     <span>${escapeHtml(systemName)} · Proposta Comercial</span>
     <span>Cliente: {{cliente.nome}} · Investimento: {{proposta.valor}}</span>
