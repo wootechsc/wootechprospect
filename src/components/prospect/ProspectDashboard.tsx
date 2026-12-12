@@ -131,9 +131,12 @@ export function ProspectDashboard({ nomeUsuario, onNovaProspeccao, onVerCampanha
   const padL = 40;
   const padR = 16;
   const maxVal = Math.max(1, ...evolucao.map((p) => p.leads || 0));
+  // QA: ticks Y inteiros sem duplicata (maxVal=3 gerava 3,2,2,1,0)
+  const stepY = Math.max(1, Math.ceil(maxVal / 4));
+  const yMax = stepY * 4;
   const n = evolucao.length;
   const xs = (i: number) => padL + (n <= 1 ? (svgW - padL - padR) / 2 : (i * (svgW - padL - padR)) / (n - 1));
-  const ys = (v: number) => padT + (svgH - padT - padB) * (1 - v / maxVal);
+  const ys = (v: number) => padT + (svgH - padT - padB) * (1 - v / yMax);
   const pontos = evolucao.map((p, i) => ({ x: xs(i), y: ys(p.leads || 0), label: p.leads || 0 }));
   const linhaPath = pontos.length ? "M " + pontos.map((p) => p.x + " " + p.y).join(" L ") : "";
   const areaPath = pontos.length ? linhaPath + " L " + pontos[pontos.length - 1].x + " " + (svgH - padB) + " L " + pontos[0].x + " " + (svgH - padB) + " Z" : "";
@@ -243,7 +246,7 @@ export function ProspectDashboard({ nomeUsuario, onNovaProspeccao, onVerCampanha
               </defs>
               {Array.from({ length: 5 }, (_, i) => {
                 const y = padT + ((svgH - padT - padB) / 4) * i;
-                const val = Math.round(maxVal * (1 - i / 4));
+                const val = yMax - stepY * i;
                 return (
                   <g key={i}>
                     <line x1={padL} x2={svgW - padR} y1={y} y2={y} stroke="var(--linha)" strokeWidth={1} />
@@ -254,9 +257,10 @@ export function ProspectDashboard({ nomeUsuario, onNovaProspeccao, onVerCampanha
                 );
               })}
               {pontos.map((p, i) => {
-                if (n <= 6 || i % Math.ceil(n / 6) === 0 || i === n - 1) {
+                const stepX = Math.ceil(n / 6);
+                if (n <= 6 || i === n - 1 || (i % stepX === 0 && n - 1 - i >= stepX)) {
                   return (
-                    <text key={"x" + i} x={p.x} y={svgH - 6} textAnchor="middle" fontSize="11" style={{ fill: "var(--tinta-3)" }}>
+                    <text key={"x" + i} x={p.x} y={svgH - 6} textAnchor={i === n - 1 ? "end" : "middle"} fontSize="11" style={{ fill: "var(--tinta-3)" }}>
                       {dataCurta(evolucao[i].data)}
                     </text>
                   );
@@ -308,7 +312,9 @@ export function ProspectDashboard({ nomeUsuario, onNovaProspeccao, onVerCampanha
                         display: "flex",
                         alignItems: "center",
                         justifyContent: "center",
-                        minWidth: 40,
+                        minWidth: "fit-content",
+                        padding: "0 12px",
+                        whiteSpace: "nowrap",
                       }}
                     >
                       <span style={{ fontSize: 12, fontWeight: 600, color: total >= totalFunilPrim ? "var(--tinta-1)" : "#ffffff" }}>
