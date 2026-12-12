@@ -1,8 +1,22 @@
 version: "3.8"
 
 # ============================================================================
-# Wootech CRM — Template Portainer / Docker Swarm Stack (sem segredos no Git)
-# Domínio: wooprospect.wootech.com.br | Rede externa: woo-network
+# WooTech Prospect — Stack Portainer / Docker Swarm (sem segredos no Git)
+# Runbook: docs/DEPLOY-WOOTECH.md | Envs: .env.example
+#
+# Envs obrigatórias da stack (cadastrar no Portainer/cofre, nunca no repo):
+#   DATABASE_URL       pooler do Supabase (Postgres; app não usa SUPABASE_*)
+#   ZAPFLOW_MASTER_KEY 64 hex (openssl rand -hex 32), mesma no app e worker
+#   WAHA_API_KEY       chave do WAHA, mesma no app e no serviço WAHA
+# Envs de parametrização (com default):
+#   APP_DOMAIN     domínio público (trocar prospect/wooprospect = env + DNS)
+#   APP_IMAGE_TAG  tag GHCR; em produção usar o SHA completo do CI
+#   WAHA_IMAGE_TAG tag pinada do WAHA
+#
+# Scheduler (apps/scheduler) NÃO entra nesta stack: ele usa SQLite local
+# (server/db.mjs), incompatível com o Postgres compartilhado. Lacuna
+# documentada em docs/DEPLOY-WOOTECH.md — migrar antes de subir.
+# Nó Portainer é apertado (~6 GB): limites iniciais enxutos, ajustar medindo.
 # ============================================================================
 
 networks:
@@ -19,7 +33,7 @@ volumes:
 
 services:
   wootech-crm:
-    image: ghcr.io/wootechsc/wootechprospect:latest
+    image: ghcr.io/wootechsc/wootechprospect:${APP_IMAGE_TAG:-latest}
     networks:
       - woo-network
       - wootech_internal
@@ -28,16 +42,12 @@ services:
       STORAGE_BACKEND: postgres
       HOST: 0.0.0.0
       PORT: 4180
-      APP_URL: https://wooprospect.wootech.com.br
+      APP_URL: https://${APP_DOMAIN:-wooprospect.wootech.com.br}
       TRUST_PROXY: "loopback, linklocal, uniquelocal"
+      TZ: America/Sao_Paulo
       DATABASE_URL: ${DATABASE_URL}
       PG_SSL: "true"
-      SUPABASE_URL: ${SUPABASE_URL}
-      SUPABASE_JWT_SECRET: ${SUPABASE_JWT_SECRET}
-      SUPABASE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY}
-      SUPABASE_SECRET_KEY: ${SUPABASE_SECRET_KEY}
-      NEXT_PUBLIC_SUPABASE_URL: ${SUPABASE_URL}
-      NEXT_PUBLIC_SUPABASE_ANON_KEY: ${SUPABASE_PUBLISHABLE_KEY}
+      PG_POOL_MAX: "10"
       ZAPFLOW_MASTER_KEY: ${ZAPFLOW_MASTER_KEY}
       REDIS_URL: redis://wootech-redis:6379
       WAHA_BASE_URL: http://wootech-waha:3000
@@ -50,7 +60,7 @@ services:
       interval: 20s
       timeout: 5s
       retries: 3
-      start_period: 30s
+      start_period: 40s
     deploy:
       replicas: 1
       update_config:
@@ -61,12 +71,15 @@ services:
         condition: on-failure
       resources:
         limits:
-          cpus: "1.50"
-          memory: 1536M
+          cpus: "0.50"
+          memory: 512M
+        reservations:
+          cpus: "0.10"
+          memory: 128M
       labels:
         - "traefik.enable=true"
         - "traefik.docker.network=woo-network"
-        - "traefik.http.routers.wooprospect.rule=Host(`wooprospect.wootech.com.br`)"
+        - "traefik.http.routers.wooprospect.rule=Host(`${APP_DOMAIN:-wooprospect.wootech.com.br}`)"
         - "traefik.http.routers.wooprospect.entrypoints=websecure"
         - "traefik.http.routers.wooprospect.tls=true"
         - "traefik.http.routers.wooprospect.tls.certresolver=letsencrypt"
@@ -75,33 +88,44 @@ services:
 
   # Worker obrigatório para instâncias Baileys nativas. WAHA não substitui este processo.
   wootech-baileys-worker:
-    image: ghcr.io/wootechsc/wootechprospect:latest
+    image: ghcr.io/wootechsc/wootechprospect:${APP_IMAGE_TAG:-latest}
     command: ["node", "apps/whatsapp-baileys/worker.mjs"]
     networks:
       - wootech_internal
     environment:
       NODE_ENV: production
       STORAGE_BACKEND: postgres
+      TZ: America/Sao_Paulo
       DATABASE_URL: ${DATABASE_URL}
       PG_SSL: "true"
-      SUPABASE_URL: ${SUPABASE_URL}
-      SUPABASE_SECRET_KEY: ${SUPABASE_SECRET_KEY}
+      PG_POOL_MAX: "5"
       ZAPFLOW_MASTER_KEY: ${ZAPFLOW_MASTER_KEY}
       REDIS_URL: redis://wootech-redis:6379
       BAILEYS_MAX_SESSIONS: "50"
     volumes:
       - wootech_data:/app/data
+    healthcheck:
+      # Worker não expõe HTTP: confere que o processo principal vive.
+      test: ["CMD-SHELL", "kill -0 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
     deploy:
       replicas: 1
       restart_policy:
         condition: on-failure
       resources:
         limits:
-          cpus: "1.00"
-          memory: 1024M
+          cpus: "0.50"
+          memory: 384M
+        reservations:
+          cpus: "0.10"
+          memory: 96M
 
   wootech-waha:
-    image: devlikeapro/waha:latest
+    # Pinada (mesma versão das demais stacks do repo); nunca latest.
+    image: devlikeapro/waha:${WAHA_IMAGE_TAG:-2025.2.1}
     networks:
       - wootech_internal
     environment:
@@ -118,12 +142,15 @@ services:
         condition: on-failure
       resources:
         limits:
-          cpus: "1.00"
-          memory: 1024M
+          cpus: "0.50"
+          memory: 512M
+        reservations:
+          cpus: "0.10"
+          memory: 128M
 
   wootech-redis:
     image: valkey/valkey:8.0-alpine
-    command: ["valkey-server", "--appendonly", "yes"]
+    command: ["valkey-server", "--appendonly", "yes", "--maxmemory", "96mb", "--maxmemory-policy", "noeviction"]
     networks:
       - wootech_internal
     volumes:
@@ -139,5 +166,8 @@ services:
         condition: on-failure
       resources:
         limits:
-          cpus: "0.50"
-          memory: 512M
+          cpus: "0.25"
+          memory: 128M
+        reservations:
+          cpus: "0.05"
+          memory: 32M
