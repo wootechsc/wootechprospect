@@ -39,7 +39,10 @@ Obrigatórias ao criar a stack:
 | `WAHA_API_KEY` | chave gerada p/ este WAHA, mesma no app e no serviço WAHA |
 | `APP_IMAGE_TAG` | SHA completo do CI (ex.: o merge que contém esta stack) |
 
-Opcional: `WAHA_IMAGE_TAG` (default `latest-2026.11.1`).
+Opcionais: `WAHA_IMAGE_TAG` (default `latest-2026.11.1`) e
+`GOOGLE_PLACES_API_KEY` (busca de negócios da prospecção; sem ela,
+`POST /api/prospect/search` responde 501 — repassada pela stack;
+cadastrar junto das obrigatórias se a busca for usada).
 
 Fixas no arquivo da stack (não cadastrar): `NODE_ENV=production`,
 `STORAGE_BACKEND=postgres`, `HOST=0.0.0.0`, `PORT=4180`,
