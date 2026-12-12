@@ -1,3 +1,66 @@
+# WooTech Prospect — operação (base/back/deploy)
+
+> Este repositório é a base do WooTech Prospect sobre o ZapFlow OS (MIT, ver
+> `LICENSE`); o README original do upstream segue abaixo. Runbook completo de
+> produção: [`docs/DEPLOY-WOOTECH.md`](docs/DEPLOY-WOOTECH.md). Variáveis:
+> [`.env.example`](.env.example) (só nomes/descrição, nunca valores reais).
+
+## Rodar local
+
+Requer Node ≥ 22.13.
+
+```bash
+npm ci
+cp .env.example .env   # preencher; local pode usar STORAGE_BACKEND=sqlite
+npm run build
+npm start              # http://127.0.0.1:4180
+```
+
+Desenvolvimento do front: `npm run dev` (Vite). Em produção o backend exige
+`STORAGE_BACKEND=postgres` + `DATABASE_URL` (Supabase é só Postgres; o app não
+usa Supabase Auth/Storage nem variáveis `SUPABASE_*`/`NEXT_PUBLIC_*`).
+
+## Testar
+
+```bash
+npm run typecheck
+npm run build
+npm test
+```
+
+A CI (`.github/workflows/ci.yml`) roda typecheck + build + testes em Node
+22/24 a cada PR; `.github/workflows/docker.yml` monta a imagem, faz smoke test
+e publica no GHCR.
+
+## Banco (Supabase/Postgres)
+
+```bash
+npm run db:setup       # schema.sql -> schema-operational.sql -> rls.sql (001/002/003)
+npm run db:test:live   # valida conexão/schema no banco apontado por DATABASE_URL
+```
+
+Detalhes, ordem e cuidados (pooler, `PG_SSL=true`, backup antes de schema em
+banco com dados): `docs/DEPLOY-WOOTECH.md`.
+
+## Publicar
+
+Imagem: `ghcr.io/wootechsc/wootechprospect` — a CI publica `:latest` e
+`:<sha completo>`; em produção fixe `APP_IMAGE_TAG=<sha>`. Stack Portainer:
+`infrastructure/swarm/stack-wootech-portainer.yml` (app + worker Baileys +
+WAHA pinada + Valkey, Traefik em `APP_DOMAIN`). Segredos
+(`DATABASE_URL`, `ZAPFLOW_MASTER_KEY`, `WAHA_API_KEY`) só nas envs da
+stack/cofre, nunca no Git.
+
+## Primeiro admin/tenant
+
+Com a stack no ar, abra o domínio: a tela inicial cria a primeira conta
+administradora (`POST /api/auth/setup`) e o endpoint trava após o primeiro
+usuário. O tenant padrão (`ten_default`) é garantido pelo backend. Lacunas
+conhecidas (scheduler ainda em SQLite local, módulos legados em `/app/data`):
+`docs/DEPLOY-WOOTECH.md`.
+
+---
+
 <div align="center">
 
 <img src="docs/assets/zapflow-icon.svg" width="112" alt="ZapFlow OS" />
