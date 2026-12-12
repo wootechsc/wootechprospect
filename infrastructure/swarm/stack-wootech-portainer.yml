@@ -2,21 +2,26 @@ version: "3.8"
 
 # ============================================================================
 # WooTech Prospect — Stack Portainer / Docker Swarm (sem segredos no Git)
+# Domínio FINAL (decisão Paulo 2026-12-12): wooprospect.wootech.com.br
+#   DNS confirmado 2026-12-12 (DoH público): A 207.58.153.219, proxied=false.
+#   Nenhum router Traefik atual usa esse host (verificado no Portainer).
 # Runbook: docs/DEPLOY-WOOTECH.md | Envs: .env.example
 #
 # Envs obrigatórias da stack (cadastrar no Portainer/cofre, nunca no repo):
 #   DATABASE_URL       pooler do Supabase (Postgres; app não usa SUPABASE_*)
 #   ZAPFLOW_MASTER_KEY 64 hex (openssl rand -hex 32), mesma no app e worker
 #   WAHA_API_KEY       chave do WAHA, mesma no app e no serviço WAHA
-# Envs de parametrização (com default):
-#   APP_DOMAIN     domínio público (trocar prospect/wooprospect = env + DNS)
-#   APP_IMAGE_TAG  tag GHCR; em produção usar o SHA completo do CI
-#   WAHA_IMAGE_TAG tag pinada do WAHA
+#   APP_IMAGE_TAG      SHA completo publicado pelo CI (nunca latest em prod)
+# Envs opcionais de parametrização:
+#   WAHA_IMAGE_TAG     default latest-2026.11.1 (mesmo digest já rodando no
+#                      nó em woocrm2/woojuris; tag 2025.2.1 NÃO existe no Hub)
 #
-# Scheduler (apps/scheduler) NÃO entra nesta stack: ele usa SQLite local
-# (server/db.mjs), incompatível com o Postgres compartilhado. Lacuna
-# documentada em docs/DEPLOY-WOOTECH.md — migrar antes de subir.
-# Nó Portainer é apertado (~6 GB): limites iniciais enxutos, ajustar medindo.
+# Scheduler (apps/scheduler) NÃO entra nesta stack: ele usa SQLite local,
+# incompatível com o Postgres compartilhado. Lacuna no runbook.
+# RAM do nó medida 2026-12-12: total 5.931 MiB, containers somando ~4.388 MiB
+# (Voicebox sozinho ~2.765 MiB) => ~1,5 GiB livres antes do SO. Limites desta
+# stack somam 1.536 MiB (reservas 384 MiB): subir medindo de novo e vigiar
+# OOM nos vizinhos na primeira semana.
 # ============================================================================
 
 networks:
@@ -42,7 +47,7 @@ services:
       STORAGE_BACKEND: postgres
       HOST: 0.0.0.0
       PORT: 4180
-      APP_URL: https://${APP_DOMAIN:-wooprospect.wootech.com.br}
+      APP_URL: https://wooprospect.wootech.com.br
       TRUST_PROXY: "loopback, linklocal, uniquelocal"
       TZ: America/Sao_Paulo
       DATABASE_URL: ${DATABASE_URL}
@@ -79,7 +84,7 @@ services:
       labels:
         - "traefik.enable=true"
         - "traefik.docker.network=woo-network"
-        - "traefik.http.routers.wooprospect.rule=Host(`${APP_DOMAIN:-wooprospect.wootech.com.br}`)"
+        - "traefik.http.routers.wooprospect.rule=Host(`wooprospect.wootech.com.br`)"
         - "traefik.http.routers.wooprospect.entrypoints=websecure"
         - "traefik.http.routers.wooprospect.tls=true"
         - "traefik.http.routers.wooprospect.tls.certresolver=letsencrypt"
@@ -101,7 +106,8 @@ services:
       PG_POOL_MAX: "5"
       ZAPFLOW_MASTER_KEY: ${ZAPFLOW_MASTER_KEY}
       REDIS_URL: redis://wootech-redis:6379
-      BAILEYS_MAX_SESSIONS: "50"
+      # Teto inicial enxuto p/ 384M; subir só medindo RAM por sessão.
+      BAILEYS_MAX_SESSIONS: "10"
     volumes:
       - wootech_data:/app/data
     healthcheck:
@@ -124,8 +130,8 @@ services:
           memory: 96M
 
   wootech-waha:
-    # Pinada (mesma versão das demais stacks do repo); nunca latest.
-    image: devlikeapro/waha:${WAHA_IMAGE_TAG:-2025.2.1}
+    # Pinada na versão já provada no nó (woocrm2/woojuris); nunca latest.
+    image: devlikeapro/waha:${WAHA_IMAGE_TAG:-latest-2026.11.1}
     networks:
       - wootech_internal
     environment:
@@ -136,6 +142,13 @@ services:
       WHATSAPP_HOOK_EVENTS: "message,message.ack,session.status"
     volumes:
       - wootech_waha_sessions:/app/.sessions
+    healthcheck:
+      # Mesmo teste já usado pelo WAHA do woocrm2 em produção.
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:3000/ping"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
     deploy:
       replicas: 1
       restart_policy:
