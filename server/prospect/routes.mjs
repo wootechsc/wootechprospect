@@ -195,6 +195,50 @@ async function inserirLead(tenantId, dados) {
   return buscarLead(tenantId, id);
 }
 
+/**
+ * Insere leads da busca em lote (multi-values por chunk): inserir um a um
+ * via pooler levava ~1 s/lead (206 s numa busca de ~200 empresas).
+ * Retorna os ids gerados, na ordem dos dados.
+ */
+async function inserirLeadsLote(tenantId, listaDados) {
+  const agora = agoraIso();
+  const ids = listaDados.map(() => prospectUid('plead'));
+  const COLUNAS =
+    '(id, tenant_id, lista_id, nome, empresa, telefone, email, cidade, segmento, origem, status, opt_out, extras, created_at, updated_at)';
+  for (let i = 0; i < listaDados.length; i += 100) {
+    const fatia = listaDados.slice(i, i + 100);
+    const valores = [];
+    const params = [];
+    fatia.forEach((dados, j) => {
+      const base = j * 15;
+      valores.push(`(${Array.from({ length: 15 }, (_, k) => `?`).join(',')})`);
+      params.push(
+        ids[i + j],
+        tenantId,
+        dados.listaId || null,
+        texto(dados.nome),
+        texto(dados.empresa),
+        somenteDigitos(dados.telefone),
+        texto(dados.email),
+        texto(dados.cidade, 120),
+        texto(dados.segmento, 120),
+        texto(dados.origem || 'manual', 60) || 'manual',
+        'novo',
+        0,
+        JSON.stringify(dados.extras || {}),
+        agora,
+        agora
+      );
+    });
+    await prospectQuery(
+      tenantId,
+      `INSERT INTO prospect_leads ${COLUNAS} VALUES ${valores.join(',')}`,
+      params
+    );
+  }
+  return ids;
+}
+
 /** Inscreve os leads da lista (e os já inscritos) na campanha, sem duplicar. */
 async function inscreverLeads(tenantId, campanha, steps) {
   let leads = [];
@@ -1093,6 +1137,7 @@ export function registerProspectRoutes(app, deps = {}) {
 
     let leadsCriados = 0;
     let duplicados = 0;
+    const novos = [];
     for (const neg of negocios) {
       const telCanonico = telefoneCanonicoBR(neg.telefone || '');
       const nCity = normalizarTexto(neg.empresa || neg.nome) + '|' + normalizarTexto(neg.cidade || cidade);
@@ -1106,7 +1151,9 @@ export function registerProspectRoutes(app, deps = {}) {
         duplicados += 1;
         continue;
       }
-      const criado = await inserirLead(tenantId, {
+      novos.push({
+        neg,
+        dados: {
         ...neg,
         cidade: neg.cidade || resultado.cidadeResolvida.nome,
         listaId,
@@ -1128,12 +1175,19 @@ export function registerProspectRoutes(app, deps = {}) {
           lat: neg.lat,
           lon: neg.lon,
         },
+        },
       });
-      neg.leadId = criado.id;
-      if (neg.fonteId) porFonteId.set(neg.fonteId, criado.id);
-      if (telCanonico) porTelefone.set(telCanonico, criado.id);
-      porNomeCidade.set(nCity, criado.id);
-      leadsCriados += 1;
+      // Reserva as chaves já no loop (dedup dentro da própria busca).
+      if (neg.fonteId) porFonteId.set(neg.fonteId, 'novo');
+      if (telCanonico) porTelefone.set(telCanonico, 'novo');
+      porNomeCidade.set(nCity, 'novo');
+    }
+    if (novos.length) {
+      const ids = await inserirLeadsLote(tenantId, novos.map((n) => n.dados));
+      novos.forEach((n, i) => {
+        n.neg.leadId = ids[i];
+      });
+      leadsCriados = novos.length;
     }
 
     await registrarAtividade(tenantId, {
