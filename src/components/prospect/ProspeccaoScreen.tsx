@@ -91,12 +91,12 @@ export function ProspeccaoScreen({ toast }: { toast: (msg: string) => void }) {
     try {
       await criarLead({
         nome: nome.trim(),
-        telefone: telefone.trim() || null,
-        email: email.trim() || null,
-        segmento: segmManual.trim() || null,
-        cidade: cidadeManual.trim() || null,
-        uf: uf.trim() || null,
-        listaId: destinoManual || null,
+        telefone: telefone.trim() || undefined,
+        email: email.trim() || undefined,
+        segmento: segmManual.trim() || undefined,
+        cidade: cidadeManual.trim() || undefined,
+        uf: uf.trim() || undefined,
+        listaId: destinoManual || undefined,
         origem: 'Manual',
       });
       setNome(''); setTelefone(''); setEmail(''); setSegmManual('');

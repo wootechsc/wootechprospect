@@ -344,7 +344,7 @@ export function ProspectDashboard({ nomeUsuario, onNovaProspeccao, onVerCampanha
                 const st = normalizaStatus(c.status);
                 const info = statusInfo[st];
                 const conv = c.progresso || 0;
-                const total = c.totalLeads ?? c.leads ?? c.contatos ?? 0;
+                const total = c.totalLeads;
                 const pct = conv > 100 ? 100 : conv;
                 return (
                   <div className="pr-list-item" key={i} aria-label={`Campanha ${c.nome}`}>
@@ -390,10 +390,10 @@ export function ProspectDashboard({ nomeUsuario, onNovaProspeccao, onVerCampanha
           ) : (
             <div className="pr-list">
               {leadsRecentes.map((l, i) => {
-                const nome = l.nome || l.empresa || "Sem nome";
+                const nome = l.nome || "Sem nome";
                 const cidade = l.cidade ? (l.uf ? `${l.cidade}/${l.uf}` : l.cidade) : "";
-                const etapa = l.status || l.etapa;
-                const criado = l.criadoEm || l.created_at || l.criado_em;
+                const etapa = l.status;
+                const criado = l.criadoEm;
                 return (
                   <div className="pr-list-item" key={i} aria-label={`Lead ${nome}`}>
                     <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
@@ -435,8 +435,8 @@ export function ProspectDashboard({ nomeUsuario, onNovaProspeccao, onVerCampanha
           ) : (
             <div className="pr-list">
               {atividadesRecentes.map((a, i) => {
-                const titulo = a.titulo || a.tipo || "Atividade";
-                const criado = a.criadoEm || a.created_at;
+                const titulo = a.titulo || "Atividade";
+                const criado = a.criadoEm;
                 return (
                   <div className="pr-list-item" key={i} aria-label={`Atividade ${titulo}`}>
                     <div style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>

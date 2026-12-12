@@ -3,23 +3,14 @@ import {
   buscarRelatorios,
   buscarDashboard,
   fmtNumero,
-  fmtMoeda,
   fmtPercentual,
   ETAPAS,
   rotuloEtapa,
+  rotuloOrigem,
 } from './prospect-api';
 import './prospect.css';
 
-const STATUS_COLORS: Record<string, string> = {
-  novo: '#60a5fa',
-  em_contato: '#fbbf24',
-  qualificado: '#a78bfa',
-  proposta: '#34d399',
-  negociacao: '#f87171',
-  reuniao: '#22d3ee',
-  fechado: '#4ade80',
-  perdido: '#f472b6',
-};
+const STATUS_COLORS: Record<string, string> = Object.fromEntries(ETAPAS.map((e) => [e.id, e.cor]));
 
 const defaultColor = '#ff7900';
 
@@ -103,7 +94,7 @@ export function RelatoriosScreen({ toast }: { toast: (m: string) => void }) {
       if (Array.isArray(o)) {
         setOrigem(
           o.map((x: any) => ({
-            nome: String(x.origem ?? x.nome ?? ''),
+            nome: rotuloOrigem(String(x.origem ?? x.nome ?? '')),
             total: Number(x.total ?? 0),
           }))
         );
@@ -122,8 +113,8 @@ export function RelatoriosScreen({ toast }: { toast: (m: string) => void }) {
           c.map((x: any) => ({
             nome: String(x.nome ?? ''),
             leads: Number(x.totalLeads ?? x.leads ?? x.contatos ?? 0),
-            contatos: Number(x.contatos ?? 0),
-            conversao: Number(x.conversao ?? 0),
+            contatos: Number(x.enviados ?? x.contatos ?? 0),
+            conversao: Number(x.totalLeads) ? Math.round((Number(x.respondidos ?? 0) / Number(x.totalLeads)) * 1000) / 10 : Number(x.conversao ?? 0),
             status: String(x.status ?? ''),
           }))
         );

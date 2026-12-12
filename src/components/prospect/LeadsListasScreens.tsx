@@ -1,4 +1,3 @@
-src/components/prospect/LeadsListasScreens.tsx
 import { useEffect, useState, useRef } from 'react'
 import { Plus, Search, RotateCw, X, Users, Trash2, Inbox } from 'lucide-react'
 import {
@@ -13,7 +12,7 @@ import {
   fmtNumero,
   tempoRelativo,
   iniciais,
-  type ProspectLead,
+  type ProspectLead, type EtapaFunil,
   type ProspectLista,
 } from './prospect-api'
 import './prospect.css'
@@ -56,7 +55,7 @@ export function LeadsScreen({ toast, listaInicial }: { toast: (m: string) => voi
       .catch(() => {})
   }, [])
 
-  const mudarStatus = async (id: string, novoStatus: string) => {
+  const mudarStatus = async (id: string, novoStatus: EtapaFunil) => {
     const prev = leads
     setLeads((ls) => ls.map((l) => (l.id === id ? { ...l, status: novoStatus } : l)))
     try {
@@ -155,21 +154,21 @@ export function LeadsScreen({ toast, listaInicial }: { toast: (m: string) => voi
                     <tr key={l.id}>
                       <td>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <span className="pr-avatar">{iniciais(l.nome || l.empresa || l.telefone || '??')}</span>
+                          <span className="pr-avatar">{iniciais(l.nome || l.telefone || '??')}</span>
                           <div>
-                            <strong>{l.nome || l.empresa}</strong>
+                            <strong>{l.nome}</strong>
                             {l.segmento && <span className="pr-muted pr-small"> · {l.segmento}</span>}
                           </div>
                         </div>
                       </td>
-                      <td>{l.telefone || l.whatsapp || '—'}</td>
+                      <td>{l.telefone || '—'}</td>
                       <td>{[l.cidade, l.uf].filter(Boolean).join('/') || '—'}</td>
                       <td>{l.origem || '—'}</td>
                       <td>
                         <select
                           className="pr-select pr-badge"
-                          value={l.status || l.etapa || ''}
-                          onChange={(e) => mudarStatus(l.id, e.target.value)}
+                          value={l.status || ''}
+                          onChange={(e) => mudarStatus(l.id, e.target.value as EtapaFunil)}
                         >
                           <option value="">—</option>
                           {ETAPAS.map((e) => (
@@ -177,7 +176,7 @@ export function LeadsScreen({ toast, listaInicial }: { toast: (m: string) => voi
                           ))}
                         </select>
                       </td>
-                      <td className="pr-muted pr-small">{tempoRelativo(l.criadoEm || l.created_at || l.criado_em)}</td>
+                      <td className="pr-muted pr-small">{tempoRelativo(l.criadoEm)}</td>
                       <td>
                         <button className="pr-btn-danger" onClick={() => remover(l.id)}>
                           <Trash2 size={14} /> Excluir
@@ -222,7 +221,7 @@ function NovoLeadModal({
     setSalvando(true)
     try {
       const { criarLead } = await import('./prospect-api')
-      await criarLead({ nome, telefone: fone, email, cidade, lista: lista || undefined })
+      await criarLead({ nome, telefone: fone, email, cidade, listaId: lista || null })
       toast('Lead adicionado.')
       onSalvo()
     } catch {
@@ -342,7 +341,7 @@ export function ListasScreen({ toast, onVerLeadsDaLista }: { toast: (m: string) 
               <div key={l.id} className="pr-list-card">
                 <strong>{l.nome}</strong>
                 <p className="pr-muted pr-small">{l.descricao || 'Sem descrição.'}</p>
-                <p className="pr-small">{fmtNumero(l.totalLeads ?? l.leadsCount ?? l.quantidade ?? l.total ?? 0)} leads</p>
+                <p className="pr-small">{fmtNumero(l.totalLeads)} leads</p>
                 <div className="pr-actions">
                   <button className="pr-btn-ghost" onClick={() => onVerLeadsDaLista?.(l.id)}>Ver leads</button>
                   <button className="pr-btn-danger" onClick={() => remover(l.id)}><Trash2 size={14} /> Excluir</button>

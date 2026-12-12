@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Plus, Trash2, Play, Pause, ChevronDown, ChevronRight, Users, MessageSquare, Clock, GripVertical, ArrowRight } from 'lucide-react';
 import {
-  ETAPAS, rotuloEtapa, listarListas, listarLeads, atualizarLead, listarCampanhas, criarCampanha,
+  ETAPAS, rotuloEtapa, listarListas, listarLeads, atualizarLead, normalizarEtapa, listarCampanhas, criarCampanha,
   iniciarCampanha, pausarCampanha, fmtNumero, fmtMoeda, fmtPercentual, tempoRelativo, iniciais,
   type ProspectLead, type ProspectLista, type ProspectCampanha, type ProspectStep, type EtapaFunil,
 } from './prospect-api';
@@ -241,27 +241,15 @@ export function FunilScreen({ toast }: { toast: (m: string) => void }) {
   }
   useEffect(() => { void carregar(); }, []);
 
-  function normalizarEtapa(v: string | undefined): EtapaFunil {
-    const s = (v || '').toLowerCase().replace(/[\s-]/g, '_');
-    for (const et of ETAPAS) {
-      if (et.id === s) return et.id;
-      if (et.alternativas?.includes(s)) return et.id;
-    }
-    const mapa: Record<string, EtapaFunil> = {
-      contatado: 'em_contato', 'em contato': 'em_contato', ganho: 'fechado', venda: 'fechado', fechado: 'fechado',
-      'fechado': 'fechado', perdido: 'perdido',
-    };
-    return mapa[s] || 'novo';
-  }
 
   async function mover(lead: ProspectLead, etapa: EtapaFunil) {
-    const antiga = lead.status || lead.etapa;
-    setLeads((p) => p.map((x) => x.id === lead.id ? { ...x, status: etapa, etapa } : x));
+    const antiga = lead.status;
+    setLeads((p) => p.map((x) => x.id === lead.id ? { ...x, status: etapa } : x));
     try {
       await atualizarLead(lead.id, { status: etapa });
       toast('Lead movido para ' + rotuloEtapa(etapa) + '.');
     } catch (e: any) {
-      setLeads((p) => p.map((x) => x.id === lead.id ? { ...x, status: antiga, etapa } : x));
+      setLeads((p) => p.map((x) => x.id === lead.id ? { ...x, status: antiga } : x));
       toast(e?.message || 'Falha ao mover lead.');
     }
   }
@@ -280,7 +268,7 @@ export function FunilScreen({ toast }: { toast: (m: string) => void }) {
         erro ? <div className="pr-error">{erro} <button className="pr-btn-ghost" onClick={() => void carregar()}>Tentar novamente</button></div> :
         <div className="pr-kanban">
           {ordenadas.map((et) => {
-            const itens = leads.filter((l) => normalizarEtapa(l.status || l.etapa) === et.id);
+            const itens = leads.filter((l) => normalizarEtapa(l.status) === et.id);
             return (
               <div
                 key={et.id}
@@ -291,7 +279,7 @@ export function FunilScreen({ toast }: { toast: (m: string) => void }) {
                   const id = dragId.current;
                   if (!id) return;
                   const lead = leads.find((x) => x.id === id);
-                  if (lead && normalizarEtapa(lead.status || lead.etapa) !== et.id) void mover(lead, et.id);
+                  if (lead && normalizarEtapa(lead.status) !== et.id) void mover(lead, et.id);
                   dragId.current = null;
                 }}
               >
@@ -315,18 +303,18 @@ export function FunilScreen({ toast }: { toast: (m: string) => void }) {
                     >
                       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}>
                         <div>
-                          <div className="pr-muted pr-small">{iniciais(l.nome || l.empresa || '?')}</div>
-                          <strong>{l.nome || l.empresa}</strong>
+                          <div className="pr-muted pr-small">{iniciais(l.nome || '?')}</div>
+                          <strong>{l.nome}</strong>
                         </div>
                         <GripVertical size={14} className="pr-muted" />
                       </div>
                       <div className="pr-muted pr-small">{[l.cidade, l.uf].filter(Boolean).join(' · ') || '—'}</div>
-                      <div className="pr-muted pr-small">{l.telefone || l.whatsapp || '—'} · {tempoRelativo(l.criadoEm || l.created_at || l.criado_em)}</div>
+                      <div className="pr-muted pr-small">{l.telefone || '—'} · {tempoRelativo(l.criadoEm)}</div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8 }}>
                         <ArrowRight size={12} className="pr-muted" />
                         <select
                           className="pr-select"
-                          value={normalizarEtapa(l.status || l.etapa)}
+                          value={normalizarEtapa(l.status)}
                           onChange={(e) => void mover(l, e.target.value as EtapaFunil)}
                         >
                           {ETAPAS.map((ee) => <option key={ee.id} value={ee.id}>{rotuloEtapa(ee.id)}</option>)}
