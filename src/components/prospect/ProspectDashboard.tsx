@@ -59,7 +59,7 @@ interface Props {
   onVerLeads: () => void;
 }
 
-export function ProspectDashboard({ nomeUsuario, onNovaProspeccao, onVerCampanhas, onVerLeads }: Props) {
+export function ProspectDashboard({ nomeUsuario, onVerCampanhas, onVerLeads }: Props) {
   const [dados, setDados] = useState<ProspectDashboard | null>(null);
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
@@ -193,9 +193,6 @@ export function ProspectDashboard({ nomeUsuario, onNovaProspeccao, onVerCampanha
           </h1>
           <p className="pr-sub">Aqui está o desempenho da sua prospecção.</p>
         </div>
-        <button type="button" className="pr-btn-primary" onClick={onNovaProspeccao} aria-label="Nova Prospecção">
-          <span aria-hidden="true">+</span> Nova Prospecção
-        </button>
       </header>
 
       {erro && (
@@ -478,6 +475,6 @@ export function ProspectDashboard({ nomeUsuario, onNovaProspeccao, onVerCampanha
 
 function crioRelativo(v: unknown): string {
   if (!v) return "";
-  const t = tempoRelativo(v as any);
-  return t ? `há ${t}` : "";
+  // tempoRelativo já inclui o "há" (ex.: "há 2 min") — não prefixar de novo.
+  return tempoRelativo(v as any);
 }

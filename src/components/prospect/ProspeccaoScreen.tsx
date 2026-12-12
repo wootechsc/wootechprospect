@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { Search, Upload, Plus, Loader2, AlertTriangle, FileText } from 'lucide-react';
+import { Search, Upload, Plus, Loader2, Info } from 'lucide-react';
 import {
   listarListas, criarLead, importarCsv, buscarNegocios,
   type ProspectLista, type ProspectLead, ProspectApiError
@@ -18,7 +18,8 @@ export function ProspeccaoScreen({ toast }: { toast: (msg: string) => void }) {
   const [resultados, setResultados] = useState<ProspectLead[] | null>(null);
   const [resumoBusca, setResumoBusca] = useState('');
   const [erroBusca, setErroBusca] = useState<string | null>(null);
-  const [avisarBusca, setAvisarBusca] = useState(false);
+  const [avisosBusca, setAvisosBusca] = useState<string[]>([]);
+  const [atribuicaoBusca, setAtribuicaoBusca] = useState('');
 
   // 2 – Importar CSV
   const [destinoCsv, setDestinoCsv] = useState('');
@@ -46,24 +47,31 @@ export function ProspeccaoScreen({ toast }: { toast: (msg: string) => void }) {
     if (!segmento.trim() || !cidade.trim()) return;
     setBuscando(true);
     setErroBusca(null);
-    setAvisarBusca(false);
+    setAvisosBusca([]);
+    setAtribuicaoBusca('');
+    setResumoBusca('');
     setResultados(null);
     try {
       const res = await buscarNegocios({ segmento, cidade, listaId: destinoBusca || undefined });
       setResultados(res.negocios);
+      setAvisosBusca(res.avisos);
+      setAtribuicaoBusca(res.atribuicao);
+      const onde = res.cidadeResolvida?.nome
+        ? ` em ${res.cidadeResolvida.nome}${res.cidadeResolvida.uf ? '/' + res.cidadeResolvida.uf : ''}`
+        : '';
       setResumoBusca(
-        `${res.negocios.length} negócio(s) encontrado(s) · ${res.leadsCriados} lead(s) capturado(s)` +
-          (res.duplicados ? ` · ${res.duplicados} já existia(m)` : '') +
-          '. Os leads já estão na sua lista.'
+        `${res.negocios.length} negócio(s) encontrado(s)${onde} · ${res.comTelefone} com telefone · ${res.leadsCriados} lead(s) novo(s) capturado(s)` +
+          (res.duplicados ? ` · ${res.duplicados} já existia(m) e não foi(ram) duplicado(s)` : '') +
+          (res.negocios.length ? '. Os leads já estão na sua lista.' : '.')
       );
       if (res.leadsCriados > 0) toast(`${res.leadsCriados} lead(s) capturado(s) na prospecção.`);
       listarListas().then((ls) => setListas(ls ?? [])).catch(() => {});
     } catch (e) {
-      if (e instanceof ProspectApiError && e.status === 501) {
-        setAvisarBusca(true);
-      } else {
-        setErroBusca(e instanceof Error ? e.message : 'Erro ao buscar negócios.');
-      }
+      setErroBusca(
+        e instanceof ProspectApiError || e instanceof Error
+          ? e.message
+          : 'Erro ao buscar negócios.'
+      );
     } finally {
       setBuscando(false);
     }
@@ -141,22 +149,27 @@ export function ProspeccaoScreen({ toast }: { toast: (msg: string) => void }) {
             </select>
           </div>
           <button className="pr-btn-primary" onClick={handleBuscar} disabled={buscando}>
-            {buscando ? <><Loader2 size={14} className="pr-spin" /> Buscando…</> : <><Search size={14} /> Buscar negócios</>}
+            {buscando ? <><Loader2 size={14} className="pr-spin" /> Consultando fonte pública…</> : <><Search size={14} /> Buscar negócios</>}
           </button>
         </div>
 
-        {avisarBusca && (
-          <div className="pr-warn"><AlertTriangle size={14} /> A busca de negócios ainda não está configurada: falta a chave de acesso do provedor de locais. Nenhum resultado foi inventado.</div>
-        )}
+        <p className="pr-small pr-muted">
+          Busca gratuita na fonte pública OpenStreetMap, sem chave. A cobertura é parcial:
+          nem todo negócio da cidade está mapeado, e telefone só aparece quando a fonte publica.
+          Na primeira busca de uma cidade pode levar até cerca de 1 minuto.
+        </p>
+        {avisosBusca.map((aviso) => (
+          <div className="pr-warn" key={aviso}><Info size={14} /> {aviso}</div>
+        ))}
         {erroBusca && <div className="pr-error">{erroBusca}</div>}
 
-        {resumoBusca && resultados !== null && resultados.length > 0 && (
+        {resumoBusca && resultados !== null && (
           <p className="pr-small pr-muted" role="status">{resumoBusca}</p>
         )}
         {resultados !== null && (
           <div className="pr-table-wrap">
             {resultados.length === 0 ? (
-              <p className="pr-empty">Nenhum negócio encontrado para esse segmento e cidade.</p>
+              <p className="pr-empty">Nenhum negócio desse segmento está mapeado nessa cidade na fonte pública. Isso não significa que não existam — tente ampliar o segmento ou importar uma lista.</p>
             ) : (
               <table className="pr-table">
                 <thead>
@@ -177,7 +190,10 @@ export function ProspeccaoScreen({ toast }: { toast: (msg: string) => void }) {
             )}
           </div>
         )}
-        {resultados === null && !avisarBusca && !erroBusca && (
+        {resultados !== null && atribuicaoBusca && (
+          <p className="pr-small pr-muted">Dados {atribuicaoBusca} — licença ODbL.</p>
+        )}
+        {resultados === null && !erroBusca && (
           <p className="pr-empty">Informe segmento e cidade para buscar negócios.</p>
         )}
       </section>

@@ -407,6 +407,13 @@ export interface ResultadoBusca {
   leadsCriados: number;
   duplicados: number;
   listaId: string | null;
+  total: number;
+  comTelefone: number;
+  fonte: string;
+  atribuicao: string;
+  cobertura: string;
+  cidadeResolvida: { nome: string; uf: string } | null;
+  avisos: string[];
 }
 
 export async function buscarNegocios(params: {
@@ -414,8 +421,9 @@ export async function buscarNegocios(params: {
   cidade: string;
   listaId?: string;
 }): Promise<ResultadoBusca> {
-  // O back já captura os negócios encontrados como leads (origem google_places)
-  // na lista destino ou numa lista "segmento — cidade" criada por ele.
+  // Busca sem chave: fonte pública OpenStreetMap por padrão (Google Places só
+  // opcional no servidor). O back captura os negócios como leads na lista
+  // destino ou numa lista "segmento — cidade" criada por ele.
   const raw = await api<Record<string, unknown>>("/api/prospect/search", {
     method: "POST",
     body: JSON.stringify({
@@ -424,11 +432,25 @@ export async function buscarNegocios(params: {
       ...(params.listaId ? { listaId: params.listaId } : {}),
     }),
   });
+  const cidadeResolvida =
+    raw.cidadeResolvida && typeof raw.cidadeResolvida === "object"
+      ? {
+          nome: str((raw.cidadeResolvida as Record<string, unknown>).nome),
+          uf: str((raw.cidadeResolvida as Record<string, unknown>).uf),
+        }
+      : null;
   return {
     negocios: arr<unknown>(raw.negocios ?? raw).map(normLead),
     leadsCriados: num(raw.leadsCriados),
     duplicados: num(raw.duplicados),
     listaId: raw.listaId != null ? str(raw.listaId) : null,
+    total: num(raw.total),
+    comTelefone: num(raw.comTelefone),
+    fonte: str(raw.fonte),
+    atribuicao: str(raw.atribuicao),
+    cobertura: str(raw.cobertura),
+    cidadeResolvida,
+    avisos: arr<unknown>(raw.avisos).map((a) => str(a)).filter(Boolean),
   };
 }
 

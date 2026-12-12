@@ -39,10 +39,12 @@ Obrigatórias ao criar a stack:
 | `WAHA_API_KEY` | chave gerada p/ este WAHA, mesma no app e no serviço WAHA |
 | `APP_IMAGE_TAG` | SHA completo do CI (ex.: o merge que contém esta stack) |
 
-Opcionais: `WAHA_IMAGE_TAG` (default `latest-2026.11.1`) e
-`GOOGLE_PLACES_API_KEY` (busca de negócios da prospecção; sem ela,
-`POST /api/prospect/search` responde 501 — repassada pela stack;
-cadastrar junto das obrigatórias se a busca for usada).
+Opcionais: `WAHA_IMAGE_TAG` (default `latest-2026.11.1`).
+Busca de negócios da prospecção funciona **sem chave** por padrão, via fonte
+pública OpenStreetMap (Nominatim → Overpass → Photon/OSM API, cache em
+memória do app, atribuição ODbL na tela, cobertura parcial honesta).
+`GOOGLE_PLACES_API_KEY` é opcional e só é usada com
+`PROSPECT_SEARCH_PROVIDER=google` ou `osm+google` (default `osm`).
 
 Fixas no arquivo da stack (não cadastrar): `NODE_ENV=production`,
 `STORAGE_BACKEND=postgres`, `HOST=0.0.0.0`, `PORT=4180`,
@@ -65,8 +67,9 @@ Lista completa comentada em `.env.example`.
    npm run db:test:live  # valida conexão/pooler/SSL
    ```
    Opcional: `npm run db:provision-role` (exige `ZAPFLOW_APP_PASSWORD`).
-   Busca de negócios da prospecção (`POST /api/prospect/search`) exige
-   `GOOGLE_PLACES_API_KEY` na stack; sem ela a API responde 501.
+   Busca de negócios da prospecção (`POST /api/prospect/search`) não exige
+   chave (OpenStreetMap); Google Places só opcional via
+   `PROSPECT_SEARCH_PROVIDER` + `GOOGLE_PLACES_API_KEY`.
    Em banco novo não há SQLite p/ migrar; se existir `data/crm.sqlite`, o
    setup migra — conferir antes.
 3. **Envs:** gerar `ZAPFLOW_MASTER_KEY` e `WAHA_API_KEY`, guardar no cofre e
