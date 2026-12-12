@@ -128,6 +128,7 @@ export async function buscarNaBase(tenantId, { segmento, cidade, limite = 300, c
 
 export function criarBuscadorEmpresas({ buscadorComplementar, timeoutComplementoMs = 15000, agora = () => Date.now() } = {}) {
   const cache = new Map();
+  const complementoEmAndamento = new Map(); // chave -> Promise (single-flight)
 
   async function buscar(tenantId, { segmento, cidade, limite = 300, confiancaMinima = CONFIANCA_MINIMA_BUSCA }) {
     const chave = `${normalizarTexto(segmento)}|${normalizarTexto(cidade)}|${limite}|${confiancaMinima}`;
@@ -141,9 +142,19 @@ export function criarBuscadorEmpresas({ buscadorComplementar, timeoutComplemento
     let complemento = null;
     let complementoLento = false;
     if (buscadorComplementar) {
+      // Single-flight: o complementar pode levar ~1 min na primeira vez;
+      // buscas repetidas aguardam a mesma promessa (que aquece o cache dele)
+      // em vez de disparar consultas duplicadas.
+      if (!complementoEmAndamento.has(chave)) {
+        const promessa = buscadorComplementar
+          .buscar({ segmento, cidade, limite: Math.min(limite, 100) })
+          .finally(() => complementoEmAndamento.delete(chave));
+        promessa.catch(() => {});
+        complementoEmAndamento.set(chave, promessa);
+      }
       try {
         complemento = await Promise.race([
-          buscadorComplementar.buscar({ segmento, cidade, limite: Math.min(limite, 100) }),
+          complementoEmAndamento.get(chave),
           new Promise((resolve) => setTimeout(() => { complementoLento = true; resolve(null); }, timeoutComplementoMs)),
         ]);
       } catch (err) {
@@ -197,8 +208,11 @@ export function criarBuscadorEmpresas({ buscadorComplementar, timeoutComplemento
       avisos,
       doCache: false,
     };
-    // Não cacheia resultado com complemento lento (próxima busca mescla).
-    if (!complementoLento) cache.set(chave, { expira: agora() + TTL_BUSCA_MS, valor: resultado });
+    // Só cacheia com complemento mesclado (ou sem complementar configurado);
+    // lento/erro tenta de novo na próxima busca.
+    if (!buscadorComplementar || complemento) {
+      cache.set(chave, { expira: agora() + TTL_BUSCA_MS, valor: resultado });
+    }
     return resultado;
   }
 
