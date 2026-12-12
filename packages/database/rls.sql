@@ -141,7 +141,8 @@ DECLARE
     'prospect_sequence_steps',
     'prospect_campaigns',
     'prospect_campaign_leads',
-    'prospect_activities'
+    'prospect_activities',
+    'prospect_whatsapp_checks'
   ];
 BEGIN
   FOREACH tbl IN ARRAY tables LOOP

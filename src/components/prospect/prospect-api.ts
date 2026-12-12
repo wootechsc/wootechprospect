@@ -28,6 +28,17 @@ export interface ProspectStep {
   mensagem: string;
 }
 
+export type WhatsappStatus = "valido" | "sem_whatsapp" | "nao_verificado";
+
+export interface WhatsappInfo {
+  status: WhatsappStatus;
+  pushname: string;
+  temFoto: boolean;
+  fotoUrl: string;
+  checkedAt: string | null;
+  motivo?: string;
+}
+
 export interface ProspectLead {
   id: string;
   nome: string;
@@ -41,6 +52,13 @@ export interface ProspectLead {
   listaId: string | null;
   criadoEm: string | null;
   valor: number;
+  endereco: string;
+  cep: string;
+  site: string;
+  instagram: string;
+  categoria: string;
+  horario: string;
+  whatsapp: WhatsappInfo | null;
 }
 
 export interface ProspectLista {
@@ -162,7 +180,9 @@ export function rotuloEtapa(id: string): string {
 const ROTULO_ORIGEM: Record<string, string> = {
   manual: "Manual",
   importacao_csv: "Importação CSV",
-  google_places: "Busca (Mapas)",
+  busca_empresas: "Busca de empresas",
+  google_places: "Busca de empresas",
+  openstreetmap: "Busca de empresas",
 };
 export function rotuloOrigem(origem?: string | null): string {
   if (!origem) return "—";
@@ -190,22 +210,47 @@ function arr<T>(v: unknown): T[] {
   return [];
 }
 
+function normWhatsapp(raw: unknown, telefone: string): WhatsappInfo | null {
+  if (!raw || typeof raw !== "object") return null;
+  const o = raw as Record<string, unknown>;
+  const status = str(o.status);
+  if (status !== "valido" && status !== "sem_whatsapp" && status !== "nao_verificado") return null;
+  const temFoto = Boolean(o.temFoto);
+  return {
+    status,
+    pushname: str(o.pushname),
+    temFoto,
+    fotoUrl: str(o.fotoUrl) || (temFoto && telefone ? `/api/prospect/whatsapp/foto?telefone=${encodeURIComponent(telefone)}` : ""),
+    checkedAt: o.checkedAt != null ? str(o.checkedAt) : null,
+    ...(o.motivo ? { motivo: str(o.motivo) } : {}),
+  };
+}
+
 function normLead(raw: unknown): ProspectLead {
   const o = (raw ?? {}) as Record<string, unknown>;
+  const extras = (o.extras && typeof o.extras === "object" ? o.extras : {}) as Record<string, unknown>;
   const statusStr = str(o.status ?? o.etapa);
+  const telefone = str(o.telefone ?? o.whatsapp);
   return {
     id: str(o.id ?? o.leadId ?? o.id_lead ?? o.lead_id),
     nome: str(o.empresa ?? o.nome),
-    telefone: str(o.telefone ?? o.whatsapp),
+    telefone,
     email: str(o.email),
     segmento: str(o.segmento),
     cidade: str(o.cidade),
-    uf: str(o.uf),
+    uf: str(o.uf ?? extras.uf),
     status: normalizarEtapa(statusStr),
     origem: rotuloOrigem(str(o.origem)),
     listaId: o.listaId != null ? str(o.listaId) : o.lista_id != null ? str(o.lista_id) : o.lista != null ? str(o.lista) : null,
     criadoEm: o.createdAt != null ? str(o.createdAt) : o.criadoEm != null ? str(o.criadoEm) : o.created_at != null ? str(o.created_at) : null,
     valor: num(o.valor),
+    endereco: str(o.endereco ?? extras.endereco),
+    cep: str(o.cep ?? extras.cep),
+    site: str(o.site ?? extras.site),
+    instagram: str(o.instagram ?? extras.instagram),
+    categoria: str(o.categoria ?? extras.categoria),
+    horario: str(o.horario ?? extras.horario),
+    whatsapp: normWhatsapp(o.whatsapp ?? extras.whatsapp, telefone),
   };
 }
 
@@ -408,9 +453,10 @@ export interface ResultadoBusca {
   duplicados: number;
   listaId: string | null;
   total: number;
+  totalEncontrado: number;
+  filtradosBaixaConfianca: number;
   comTelefone: number;
-  fonte: string;
-  atribuicao: string;
+  comSite: number;
   cobertura: string;
   cidadeResolvida: { nome: string; uf: string } | null;
   avisos: string[];
@@ -421,9 +467,8 @@ export async function buscarNegocios(params: {
   cidade: string;
   listaId?: string;
 }): Promise<ResultadoBusca> {
-  // Busca sem chave: fonte pública OpenStreetMap por padrão (Google Places só
-  // opcional no servidor). O back captura os negócios como leads na lista
-  // destino ou numa lista "segmento — cidade" criada por ele.
+  // Busca de empresas sem chave; o back captura os negócios como leads na
+  // lista destino ou numa lista "segmento — cidade" criada por ele.
   const raw = await api<Record<string, unknown>>("/api/prospect/search", {
     method: "POST",
     body: JSON.stringify({
@@ -445,9 +490,10 @@ export async function buscarNegocios(params: {
     duplicados: num(raw.duplicados),
     listaId: raw.listaId != null ? str(raw.listaId) : null,
     total: num(raw.total),
+    totalEncontrado: num(raw.totalEncontrado ?? raw.total),
+    filtradosBaixaConfianca: num(raw.filtradosBaixaConfianca),
     comTelefone: num(raw.comTelefone),
-    fonte: str(raw.fonte),
-    atribuicao: str(raw.atribuicao),
+    comSite: num(raw.comSite),
     cobertura: str(raw.cobertura),
     cidadeResolvida,
     avisos: arr<unknown>(raw.avisos).map((a) => str(a)).filter(Boolean),
@@ -502,4 +548,29 @@ export function iniciais(nome?: string | null): string {
   const a = parts[0]?.[0] ?? "";
   const b = parts.length > 1 ? parts[parts.length - 1][0] ?? "" : "";
   return (a + b).toUpperCase() || "–";
+}
+
+/** Consulta (somente leitura) se o telefone tem WhatsApp; nenhuma mensagem é enviada. */
+export async function validarWhatsApp(telefone: string, leadId?: string, forcar = false): Promise<WhatsappInfo> {
+  const raw = await api<Record<string, unknown>>("/api/prospect/whatsapp/validar", {
+    method: "POST",
+    body: JSON.stringify({ telefone, ...(leadId ? { leadId } : {}), ...(forcar ? { forcar: true } : {}) }),
+  });
+  return (
+    normWhatsapp(raw.whatsapp, telefone) ?? {
+      status: "nao_verificado",
+      pushname: "",
+      temFoto: false,
+      fotoUrl: "",
+      checkedAt: null,
+    }
+  );
+}
+
+export function fmtTelefone(telefone?: string | null): string {
+  const d = String(telefone || "").replace(/\D/g, "");
+  const nacional = d.startsWith("55") && d.length >= 12 ? d.slice(2) : d;
+  if (nacional.length === 11) return `(${nacional.slice(0, 2)}) ${nacional.slice(2, 7)}-${nacional.slice(7)}`;
+  if (nacional.length === 10) return `(${nacional.slice(0, 2)}) ${nacional.slice(2, 6)}-${nacional.slice(6)}`;
+  return telefone || "";
 }

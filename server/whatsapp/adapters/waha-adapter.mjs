@@ -303,6 +303,57 @@ export class WahaProviderAdapter {
     return { sent: true, provider: 'waha', official: false, messageId: json?.id || null };
   }
 
+  // --- Consultas de contato (somente leitura, nenhuma mensagem enviada) ---
+  async checkExists(session, phone, creds = {}) {
+    const base = this._baseUrl(creds);
+    const params = new URLSearchParams({ phone: cleanDigits(phone), session });
+    const resp = await this._request(
+      `${base}/api/contacts/check-exists?${params}`,
+      { method: 'GET', headers: this._headers(creds), signal: AbortSignal.timeout(12000) },
+      creds
+    );
+    const json = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      throw Object.assign(new Error(`Consulta de contato retornou HTTP ${resp.status}.`), {
+        statusCode: 502,
+        code: 'WHATSAPP_CHECK_FAILED',
+        httpStatus: resp.status,
+      });
+    }
+    return { numberExists: Boolean(json?.numberExists), chatId: json?.chatId || '' };
+  }
+
+  async getContact(session, chatId, creds = {}) {
+    const base = this._baseUrl(creds);
+    const params = new URLSearchParams({ session, contactId: chatId });
+    const resp = await this._request(
+      `${base}/api/contacts?${params}`,
+      { method: 'GET', headers: this._headers(creds), signal: AbortSignal.timeout(12000) },
+      creds
+    );
+    if (!resp.ok) return null;
+    const json = await resp.json().catch(() => null);
+    if (!json || typeof json !== 'object') return null; // corpo vazio = fora da store
+    return {
+      name: json.name || '',
+      pushname: json.pushname || json.pushName || '',
+    };
+  }
+
+  async getProfilePicture(session, chatId, creds = {}) {
+    const base = this._baseUrl(creds);
+    const params = new URLSearchParams({ session, contactId: chatId });
+    const resp = await this._request(
+      `${base}/api/contacts/profile-picture?${params}`,
+      { method: 'GET', headers: this._headers(creds), signal: AbortSignal.timeout(12000) },
+      creds
+    );
+    if (!resp.ok) return '';
+    const json = await resp.json().catch(() => ({}));
+    // URL volátil/assinada: nunca gravar nem expor no front (proxy no backend).
+    return typeof json?.profilePictureURL === 'string' ? json.profilePictureURL : '';
+  }
+
   async getHealth(creds = {}) {
     try {
       const base = this._baseUrl(creds);
