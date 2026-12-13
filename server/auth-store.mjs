@@ -7,6 +7,9 @@ import {
   findUserByEmail as pgFindUserByEmail,
   createUser as pgCreateUser,
   updateUserPassword as pgUpdateUserPassword,
+  createPasswordReset as pgCreatePasswordReset,
+  findPasswordResetByTokenHash as pgFindPasswordResetByTokenHash,
+  consumePasswordReset as pgConsumePasswordReset,
   createSession as pgCreateSession,
   findSessionUserByToken as pgFindSessionUserByToken,
   deleteSessionByToken as pgDeleteSessionByToken,
@@ -99,6 +102,59 @@ export async function updateUserPassword(userId, passwordHash) {
     userId
   );
   return true;
+}
+
+export async function createPasswordReset({ userId, tokenHash, expiresAt }) {
+  if (isPostgresBackend()) return pgCreatePasswordReset({ userId, tokenHash, expiresAt });
+  db.prepare('DELETE FROM auth_password_resets WHERE user_id = ? AND used_at IS NULL').run(userId);
+  const id = uid('rst');
+  db.prepare(
+    'INSERT INTO auth_password_resets (id, user_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)'
+  ).run(id, userId, tokenHash, expiresAt, new Date().toISOString());
+  return id;
+}
+
+export async function findPasswordResetByTokenHash(tokenHash) {
+  if (isPostgresBackend()) return pgFindPasswordResetByTokenHash(tokenHash);
+  const row = db
+    .prepare(
+      `SELECT r.expires_at, u.id AS user_id, u.email
+       FROM auth_password_resets r
+       JOIN auth_users u ON u.id = r.user_id
+       WHERE r.token_hash = ? AND r.used_at IS NULL AND r.expires_at > ?`
+    )
+    .get(tokenHash, new Date().toISOString());
+  return row || null;
+}
+
+export async function consumePasswordReset({ tokenHash, passwordHash }) {
+  if (isPostgresBackend()) return pgConsumePasswordReset({ tokenHash, passwordHash });
+  const nowIso = new Date().toISOString();
+  db.exec('BEGIN');
+  try {
+    const row = db
+      .prepare(
+        'SELECT user_id FROM auth_password_resets WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?'
+      )
+      .get(tokenHash, nowIso);
+    if (!row) {
+      db.exec('ROLLBACK');
+      return null;
+    }
+    db.prepare('UPDATE auth_password_resets SET used_at = ? WHERE token_hash = ?').run(nowIso, tokenHash);
+    db.prepare('UPDATE auth_users SET password_hash = ?, updated_at = ? WHERE id = ?').run(
+      passwordHash,
+      nowIso,
+      row.user_id
+    );
+    db.prepare('DELETE FROM auth_sessions WHERE user_id = ?').run(row.user_id);
+    const user = db.prepare('SELECT email FROM auth_users WHERE id = ?').get(row.user_id);
+    db.exec('COMMIT');
+    return { userId: row.user_id, email: user?.email || null };
+  } catch (err) {
+    try { db.exec('ROLLBACK'); } catch {}
+    throw err;
+  }
 }
 
 export async function createSession({ userId, ip = null, userAgent = null, activeTenantId = null }) {

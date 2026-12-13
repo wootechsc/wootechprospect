@@ -88,6 +88,7 @@ import { OnboardingWizard } from './components/OnboardingWizard';
 import { AutoReplyPanel } from './components/AutoReplyPanel';
 import { TextoWhatsapp, Selo, EtiquetaAutomatica, EtiquetaIa, rotuloDia, mesmoDia, hora as horaWa } from './components/WhatsAppChat';
 import { AuthGate, type AuthUser } from './components/AuthGate';
+import { ResetPassword } from './components/ResetPassword';
 import {
   openDailyCloseExecutiveReport,
   openDashboardExecutiveReport,
@@ -1149,6 +1150,10 @@ export default function App() {
     const ok = await copyToClipboard(txt);
     showToast(ok ? `${label} copiado` : 'Não foi possível copiar');
   };
+
+  if (typeof window !== 'undefined' && window.location.pathname === '/redefinir-senha') {
+    return <ResetPassword />;
+  }
 
   if (!authChecked) {
     return (

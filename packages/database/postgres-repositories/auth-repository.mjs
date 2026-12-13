@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { query, queryOne, withTenantTransaction } from '../pg-pool.mjs';
+import { query, queryOne, withTenantTransaction, withTransaction } from '../pg-pool.mjs';
 import { jsonParam, nowIso } from './_helpers.mjs';
 
 function sha256(input) {
@@ -35,6 +35,88 @@ export async function updateUserPassword(userId, passwordHash) {
     [userId, passwordHash]
   );
   return Boolean(row);
+}
+
+// --- Password reset tokens (uso único, só o hash SHA-256 é gravado) ---
+
+let passwordResetsTableReady = null;
+function ensurePasswordResetsTable() {
+  if (!passwordResetsTableReady) {
+    passwordResetsTableReady = (async () => {
+      await query(
+        `CREATE TABLE IF NOT EXISTS auth_password_resets (
+           id TEXT PRIMARY KEY,
+           user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+           token_hash TEXT NOT NULL UNIQUE,
+           expires_at TIMESTAMPTZ NOT NULL,
+           used_at TIMESTAMPTZ,
+           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+         )`
+      );
+      // Mesmo padrão das demais tabelas globais de auth em produção:
+      // RLS ligado e sem policy pública (só o papel do app, que ignora RLS).
+      await query('ALTER TABLE auth_password_resets ENABLE ROW LEVEL SECURITY');
+      await query(
+        'CREATE INDEX IF NOT EXISTS idx_auth_password_resets_user ON auth_password_resets(user_id)'
+      );
+    })().catch((err) => {
+      passwordResetsTableReady = null;
+      throw err;
+    });
+  }
+  return passwordResetsTableReady;
+}
+
+export async function createPasswordReset({ userId, tokenHash, expiresAt }) {
+  await ensurePasswordResetsTable();
+  const id = `rst_${crypto.randomBytes(8).toString('hex')}`;
+  await query('DELETE FROM auth_password_resets WHERE user_id = $1 AND used_at IS NULL', [userId]);
+  await query(
+    'INSERT INTO auth_password_resets (id, user_id, token_hash, expires_at) VALUES ($1, $2, $3, $4)',
+    [id, userId, tokenHash, expiresAt]
+  );
+  return id;
+}
+
+export async function findPasswordResetByTokenHash(tokenHash) {
+  await ensurePasswordResetsTable();
+  return queryOne(
+    `SELECT r.expires_at, u.id AS user_id, u.email
+     FROM auth_password_resets r
+     JOIN users u ON u.id = r.user_id
+     WHERE r.token_hash = $1 AND r.used_at IS NULL AND r.expires_at > NOW()
+       AND u.status = 'active'`,
+    [tokenHash]
+  );
+}
+
+/**
+ * Consome o token e troca a senha numa transação só: marca usado, atualiza o
+ * hash scrypt e revoga todas as sessões. Retorna null se o token não vale
+ * (inexistente, expirado ou já usado) sem tocar na senha.
+ */
+export async function consumePasswordReset({ tokenHash, passwordHash }) {
+  await ensurePasswordResetsTable();
+  return withTransaction(async (client) => {
+    const { rows } = await client.query(
+      `UPDATE auth_password_resets SET used_at = NOW()
+       WHERE token_hash = $1 AND used_at IS NULL AND expires_at > NOW()
+       RETURNING user_id`,
+      [tokenHash]
+    );
+    if (!rows[0]) return null;
+    const userId = rows[0].user_id;
+    const updated = await client.query(
+      `UPDATE users SET password_hash = $2, updated_at = NOW()
+       WHERE id = $1 AND status = 'active' RETURNING id, email`,
+      [userId, passwordHash]
+    );
+    if (!updated.rows[0]) {
+      throw new Error('Usuário do reset não está ativo.');
+    }
+    await client.query('DELETE FROM sessions WHERE user_id = $1', [userId]);
+    return { userId, email: updated.rows[0].email };
+  });
 }
 
 export async function createSession({ userId, tokenHash, ip = null, userAgent = null, expiresAt, activeTenantId = null }) {
@@ -202,6 +284,9 @@ export const authRepository = {
   findUserByEmail,
   createUser,
   updateUserPassword,
+  createPasswordReset,
+  findPasswordResetByTokenHash,
+  consumePasswordReset,
   createSession,
   findSessionUserByToken,
   deleteSessionByToken,

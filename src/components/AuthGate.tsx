@@ -642,8 +642,8 @@ export const AuthGate: React.FC<AuthGateProps> = ({ initialized, onAuthenticated
                   lineHeight: 1.5,
                 }}
               >
-                Para redefinir a senha de administrador, solicite ao suporte da sua empresa ou execute{' '}
-                <code style={{ fontFamily: 'monospace', fontWeight: 600 }}>npm run redefinir-senha</code> no servidor.
+                Para redefinir a senha, solicite ao suporte um link seguro de uso único.
+                Você define a senha nova direto na tela do link, sem compartilhar senha com ninguém.
               </div>
             )}
 

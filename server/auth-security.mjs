@@ -9,6 +9,8 @@ import {
   findUserByEmail,
   createUser,
   updateUserPassword,
+  findPasswordResetByTokenHash,
+  consumePasswordReset,
   createSession as createSessionRecord,
   findSessionUserByToken,
   deleteSessionByToken,
@@ -56,6 +58,15 @@ if (!isPostgresBackend()) {
       ip TEXT,
       user_agent TEXT,
       detail TEXT,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS auth_password_resets (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,
+      expires_at TEXT NOT NULL,
+      used_at TEXT,
       created_at TEXT NOT NULL
     );
 
@@ -296,6 +307,8 @@ const PUBLIC_API_PATHS = new Set([
   '/api/auth/setup',
   '/api/auth/login',
   '/api/auth/logout',
+  '/api/auth/reset-password',
+  '/api/auth/reset-password/validate',
   '/api/whatsapp/webhook',
   '/api/integrations/google-calendar/callback',
   '/api/saas/branding/resolve',
@@ -487,6 +500,53 @@ export function registerAuthRoutes(app) {
     }
     clearSessionCookie(req, res);
     await logAudit('logout', req, req.authUser?.email || null, 'Sessão encerrada');
+    return res.json({ ok: true });
+  }));
+
+  // Reset de senha por link único: o token (32 bytes aleatórios) é gerado pela
+  // operação e entregue ao dono por canal privado; no banco fica só o hash
+  // SHA-256, com TTL curto e uso único. Não existe "pedir reset" público —
+  // sem token válido nada acontece, e a resposta não revela se a conta existe.
+  const parseResetToken = (req, res) => {
+    const origin = req.headers.origin;
+    if (origin && !isAllowedOrigin(origin, req)) {
+      res.status(403).json({ error: 'Origem da requisição bloqueada por proteção CSRF.' });
+      return null;
+    }
+    const token = String(req.body?.token || '').trim().toLowerCase();
+    if (!/^[a-f0-9]{64}$/.test(token)) {
+      res.status(400).json({ error: 'Link de redefinição inválido ou expirado. Solicite um novo link.' });
+      return null;
+    }
+    return token;
+  };
+
+  app.post('/api/auth/reset-password/validate', authRateLimiter, wrap(async (req, res) => {
+    const token = parseResetToken(req, res);
+    if (!token) return;
+    const reset = await findPasswordResetByTokenHash(sha256(token));
+    if (!reset) {
+      return res.status(400).json({ error: 'Link de redefinição inválido ou expirado. Solicite um novo link.' });
+    }
+    return res.json({ ok: true, valid: true, expiresAt: reset.expires_at });
+  }));
+
+  app.post('/api/auth/reset-password', authRateLimiter, wrap(async (req, res) => {
+    const token = parseResetToken(req, res);
+    if (!token) return;
+    const newPassword = String(req.body?.newPassword || '');
+    const pwdErr = validatePasswordStrength(newPassword);
+    if (pwdErr) return res.status(400).json({ error: pwdErr });
+    const result = await consumePasswordReset({
+      tokenHash: sha256(token),
+      passwordHash: hashPassword(newPassword),
+    });
+    if (!result) {
+      await logAudit('password_reset_fail', req, null, 'Token inválido, expirado ou já usado');
+      return res.status(400).json({ error: 'Link de redefinição inválido ou expirado. Solicite um novo link.' });
+    }
+    clearSessionCookie(req, res);
+    await logAudit('password_reset', req, result.email, 'Senha redefinida por link único; sessões revogadas');
     return res.json({ ok: true });
   }));
 
