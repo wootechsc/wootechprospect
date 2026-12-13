@@ -39,36 +39,9 @@ export async function updateUserPassword(userId, passwordHash) {
 
 // --- Password reset tokens (uso único, só o hash SHA-256 é gravado) ---
 
-let passwordResetsTableReady = null;
-function ensurePasswordResetsTable() {
-  if (!passwordResetsTableReady) {
-    passwordResetsTableReady = (async () => {
-      await query(
-        `CREATE TABLE IF NOT EXISTS auth_password_resets (
-           id TEXT PRIMARY KEY,
-           user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-           token_hash TEXT NOT NULL UNIQUE,
-           expires_at TIMESTAMPTZ NOT NULL,
-           used_at TIMESTAMPTZ,
-           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-         )`
-      );
-      // Mesmo padrão das demais tabelas globais de auth em produção:
-      // RLS ligado e sem policy pública (só o papel do app, que ignora RLS).
-      await query('ALTER TABLE auth_password_resets ENABLE ROW LEVEL SECURITY');
-      await query(
-        'CREATE INDEX IF NOT EXISTS idx_auth_password_resets_user ON auth_password_resets(user_id)'
-      );
-    })().catch((err) => {
-      passwordResetsTableReady = null;
-      throw err;
-    });
-  }
-  return passwordResetsTableReady;
-}
-
+// A tabela auth_password_resets nasce por migração (schema.sql / Supabase),
+// com RLS ligado e grants para o papel do app — o app não roda DDL.
 export async function createPasswordReset({ userId, tokenHash, expiresAt }) {
-  await ensurePasswordResetsTable();
   const id = `rst_${crypto.randomBytes(8).toString('hex')}`;
   await query('DELETE FROM auth_password_resets WHERE user_id = $1 AND used_at IS NULL', [userId]);
   await query(
@@ -79,7 +52,6 @@ export async function createPasswordReset({ userId, tokenHash, expiresAt }) {
 }
 
 export async function findPasswordResetByTokenHash(tokenHash) {
-  await ensurePasswordResetsTable();
   return queryOne(
     `SELECT r.expires_at, u.id AS user_id, u.email
      FROM auth_password_resets r
@@ -96,7 +68,6 @@ export async function findPasswordResetByTokenHash(tokenHash) {
  * (inexistente, expirado ou já usado) sem tocar na senha.
  */
 export async function consumePasswordReset({ tokenHash, passwordHash }) {
-  await ensurePasswordResetsTable();
   return withTransaction(async (client) => {
     const { rows } = await client.query(
       `UPDATE auth_password_resets SET used_at = NOW()
