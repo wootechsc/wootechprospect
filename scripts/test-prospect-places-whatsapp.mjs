@@ -14,6 +14,13 @@ import { criarValidadorWhatsApp } from '../server/prospect/whatsapp-validacao.mj
 
 // --- núcleo puro
 assert.deepEqual(resolverCategoriaPlaces('Barbearias').categorias, ['barber']);
+// Taxonomia real da base nacional (regressão: advogados em São José/SC dava 502
+// porque o mapa usava lawyer/law_firm, inexistentes na base).
+assert.ok(resolverCategoriaPlaces('advogados').categorias.includes('attorney_or_law_firm'));
+assert.ok(resolverCategoriaPlaces('dentistas').categorias.includes('dental_clinic'));
+assert.ok(resolverCategoriaPlaces('oficinas').categorias.includes('automotive_repair'));
+assert.ok(resolverCategoriaPlaces('imobiliárias').categorias.includes('real_estate_service'));
+assert.ok(resolverCategoriaPlaces('clínicas').categorias.includes('doctors_office'));
 assert.equal(resolverCategoriaPlaces('chaveiro'), null);
 assert.deepEqual(candidatosWhatsAppBR('5548996315740'), ['554896315740', '5548996315740']);
 assert.deepEqual(candidatosWhatsAppBR('(48) 9631-5740'), ['554896315740', '5548996315740']);
